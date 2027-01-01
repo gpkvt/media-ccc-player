@@ -1,0 +1,574 @@
+//! Client and data model for the public media.ccc.de VOD API.
+//!
+//! The Fahrplan remains the canonical session catalogue. Media events are
+//! associated with Fahrplan events exclusively through their shared GUID.
+//! This module intentionally does not implement livestream or ReLive support.
+
+use reqwest::blocking::Client;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
+use thiserror::Error;
+
+use crate::fahrplan::FahrplanEvent;
+
+const API_BASE: &str = "https://api.media.ccc.de/public";
+
+#[derive(Debug, Error)]
+pub enum MediaError {
+    #[error("media.ccc.de request failed: {0}")]
+    Request(#[from] reqwest::Error),
+
+    #[error("media event {0} has no API detail URL")]
+    MissingEventUrl(String),
+
+    #[error("Fahrplan event has no GUID")]
+    MissingScheduleGuid,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct MediaConference {
+    pub acronym: Option<String>,
+    pub title: Option<String>,
+    pub slug: Option<String>,
+    pub description: Option<String>,
+    pub schedule_url: Option<String>,
+    pub recordings_url: Option<String>,
+    pub url: Option<String>,
+    #[serde(default)]
+    pub events: Vec<MediaEvent>,
+}
+
+/// An event summary from the conference endpoint, or a full event detail
+/// response when `recordings` is populated.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct MediaEvent {
+    pub guid: Option<String>,
+    pub title: Option<String>,
+    pub subtitle: Option<String>,
+    pub slug: Option<String>,
+    pub link: Option<String>,
+    pub description: Option<String>,
+    pub original_language: Option<String>,
+    #[serde(default)]
+    pub persons: Vec<String>,
+    pub view_count: Option<u64>,
+    pub promoted: Option<bool>,
+    pub date: Option<String>,
+    pub release_date: Option<String>,
+    pub updated_at: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    pub length: Option<f64>,
+    pub duration: Option<f64>,
+    pub thumb_url: Option<String>,
+    pub poster_url: Option<String>,
+    pub timeline_url: Option<String>,
+    pub thumbnails_url: Option<String>,
+    pub frontend_link: Option<String>,
+    /// API detail endpoint, not the direct media file URL.
+    pub url: Option<String>,
+    pub conference_title: Option<String>,
+    pub conference_url: Option<String>,
+    #[serde(default)]
+    pub recordings: Vec<MediaRecording>,
+}
+
+impl MediaEvent {
+    /// Returns all playable variants in default preference order.
+    /// This orders alternatives; it never removes them.
+    pub fn ranked_recordings(&self) -> Vec<&MediaRecording> {
+        let mut recordings: Vec<_> = self.playable_recordings().collect();
+        recordings.sort_by_key(|r| r.preference_key(self.original_language.as_deref()));
+        recordings
+    }
+
+    pub fn preferred_recording(&self) -> Option<&MediaRecording> {
+        self.ranked_recordings().into_iter().next()
+    }
+
+    pub fn recordings_for_language(&self, language: &str) -> Vec<&MediaRecording> {
+        self.playable_recordings()
+            .filter(|r| r.has_language(language))
+            .collect()
+    }
+
+    pub fn recordings_of_kind(&self, kind: MediaRecordingKind) -> Vec<&MediaRecording> {
+        self.playable_recordings()
+            .filter(|r| r.kind() == Some(kind))
+            .collect()
+    }
+
+    /// Returns only audio and video files that have a direct playback URL.
+    /// Subtitle files (for example text/vtt) are deliberately excluded.
+    pub fn playable_recordings(&self) -> impl Iterator<Item = &MediaRecording> {
+        self.recordings
+            .iter()
+            .filter(|recording| recording.is_playable())
+    }
+
+    pub fn has_playable_recordings(&self) -> bool {
+        self.playable_recordings().next().is_some()
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct MediaRecording {
+    pub length: Option<f64>,
+    pub mime_type: Option<String>,
+    pub language: Option<String>,
+    pub filename: Option<String>,
+    /// API processing metadata. "new" and "auto" are not release categories.
+    pub state: Option<String>,
+    pub folder: Option<String>,
+    pub high_quality: Option<bool>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub updated_at: Option<String>,
+    pub label: Option<String>,
+    pub size: Option<f64>,
+    pub recording_url: Option<String>,
+    pub url: Option<String>,
+    pub event_url: Option<String>,
+    pub conference_url: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MediaRecordingKind {
+    Video,
+    Audio,
+}
+
+impl MediaRecording {
+    pub fn kind(&self) -> Option<MediaRecordingKind> {
+        let mime = self.mime_type.as_deref()?;
+        if mime.starts_with("video/") {
+            Some(MediaRecordingKind::Video)
+        } else if mime.starts_with("audio/") {
+            Some(MediaRecordingKind::Audio)
+        } else {
+            None
+        }
+    }
+
+    /// Returns language codes carried by this recording.
+    /// Compound values such as "deu-eng-fra" are split into components.
+    pub fn language_codes(&self) -> Vec<&str> {
+        self.language
+            .as_deref()
+            .map(|s| {
+                s.split(['-', '_'])
+                    .filter(|part| !part.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn has_language(&self, language: &str) -> bool {
+        let wanted = language.trim();
+        !wanted.is_empty()
+            && self
+                .language_codes()
+                .iter()
+                .any(|code| code.eq_ignore_ascii_case(wanted))
+    }
+
+    fn preference_key(&self, original: Option<&str>) -> (u8, u8, u8, u32, u8) {
+        let language_rank = match original.filter(|s| !s.trim().is_empty()) {
+            Some(lang)
+                if self
+                    .language
+                    .as_deref()
+                    .is_some_and(|s| s.eq_ignore_ascii_case(lang)) =>
+            {
+                0
+            }
+            Some(lang) if self.has_language(lang) => 1,
+            Some(_) => 2,
+            None => 0,
+        };
+
+        let kind_rank = match self.kind() {
+            Some(MediaRecordingKind::Video) => 0,
+            Some(MediaRecordingKind::Audio) => 1,
+            None => 2,
+        };
+
+        // Prefer widely supported MP4, then WebM, then AV1.
+        let format_rank = match self.mime_type.as_deref() {
+            Some("video/mp4") => 0,
+            Some("video/webm") => 1,
+            Some(mime) if mime.starts_with("video/webm;codecs=av01") => 2,
+            Some("audio/mpeg") => 0,
+            Some("audio/opus") => 1,
+            _ => 3,
+        };
+
+        let resolution_rank =
+            u32::MAX.saturating_sub(self.width.unwrap_or(0).max(self.height.unwrap_or(0)));
+        let quality_rank = if self.high_quality == Some(true) {
+            0
+        } else {
+            1
+        };
+
+        (
+            language_rank,
+            kind_rank,
+            format_rank,
+            resolution_rank,
+            quality_rank,
+        )
+    }
+
+    pub fn is_playable(&self) -> bool {
+        let has_media_type = self
+            .mime_type
+            .as_deref()
+            .is_some_and(|mime| mime.starts_with("video/") || mime.starts_with("audio/"));
+
+        has_media_type
+            && self
+                .recording_url
+                .as_deref()
+                .is_some_and(|url| !url.is_empty())
+    }
+}
+
+/// A successfully loaded media catalogue.
+///
+/// The conference retains its lightweight event summaries. Detailed event
+/// records are indexed separately by GUID.
+type MediaFetchResult = (Option<String>, Result<MediaEvent, String>);
+
+#[derive(Clone, Debug, Default)]
+pub struct MediaCatalogue {
+    pub conference: MediaConference,
+    pub events: HashMap<String, MediaEvent>,
+    pub failures: Vec<MediaLoadFailure>,
+}
+
+#[derive(Clone, Debug)]
+pub struct MediaLoadFailure {
+    pub guid: Option<String>,
+    pub message: String,
+}
+
+impl MediaCatalogue {
+    pub fn event_by_guid(&self, guid: &str) -> Option<&MediaEvent> {
+        self.events.get(guid)
+    }
+
+    /// Looks up a detailed VOD using the canonical Fahrplan GUID.
+    pub fn event_for_schedule_event(&self, schedule_event: &FahrplanEvent) -> Option<&MediaEvent> {
+        self.event_by_guid(schedule_event.guid.as_deref()?)
+    }
+}
+
+const DEFAULT_MEDIA_CONCURRENCY: usize = 6;
+
+#[derive(Clone, Debug, Default)]
+pub struct MediaClient {
+    http: Client,
+}
+
+impl MediaClient {
+    pub fn new() -> Self {
+        Self {
+            http: Client::new(),
+        }
+    }
+
+    /// Fetches the public conference catalogue, including event summaries.
+    ///
+    /// Example acronym: "40c3".
+    pub fn fetch_conference(&self, acronym: &str) -> Result<MediaConference, MediaError> {
+        let url = format!("{API_BASE}/conferences/{acronym}");
+        Ok(self.http.get(url).send()?.error_for_status()?.json()?)
+    }
+
+    /// Fetches a conference and all event details, using a bounded worker pool.
+    ///
+    /// Individual detail failures are retained in `MediaCatalogue::failures`;
+    /// they do not prevent other event details from loading.
+    pub fn fetch_catalogue(&self, acronym: &str) -> Result<MediaCatalogue, MediaError> {
+        self.fetch_catalogue_with_limit(acronym, DEFAULT_MEDIA_CONCURRENCY)
+    }
+
+    /// Like `fetch_catalogue`, with an explicit maximum number of concurrent
+    /// detail requests. A limit of zero is treated as one.
+    pub fn fetch_catalogue_with_limit(
+        &self,
+        acronym: &str,
+        max_concurrent: usize,
+    ) -> Result<MediaCatalogue, MediaError> {
+        let conference = self.fetch_conference(acronym)?;
+        let summaries = &conference.events;
+        let next = AtomicUsize::new(0);
+        let results: Mutex<Vec<MediaFetchResult>> = Mutex::new(Vec::with_capacity(summaries.len()));
+
+        let worker_count = max_concurrent.max(1).min(summaries.len().max(1));
+
+        thread::scope(|scope| {
+            for _ in 0..worker_count {
+                scope.spawn(|| {
+                    loop {
+                        let index = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(summary) = summaries.get(index) else {
+                            break;
+                        };
+
+                        let guid = summary.guid.clone();
+
+                        let result = if guid.is_none() {
+                            Err("event summary has no GUID".to_owned())
+                        } else {
+                            self.fetch_event(summary)
+                                .map_err(|error| error.to_string())
+                                .and_then(|detail| {
+                                    if detail.guid.as_deref().is_some_and(|detail_guid| {
+                                        Some(detail_guid) != guid.as_deref()
+                                    }) {
+                                        Err("event detail GUID does not match summary".to_owned())
+                                    } else {
+                                        Ok(detail)
+                                    }
+                                })
+                        };
+
+                        results.lock().unwrap().push((guid, result));
+                    }
+                });
+            }
+        });
+
+        let mut catalogue = MediaCatalogue {
+            conference,
+            events: HashMap::new(),
+            failures: Vec::new(),
+        };
+
+        let results = results
+            .into_inner()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+
+        for (guid, result) in results {
+            match result {
+                Ok(detail) => {
+                    if let Some(guid) = guid {
+                        catalogue.events.insert(guid, detail);
+                    }
+                }
+                Err(message) => catalogue.failures.push(MediaLoadFailure { guid, message }),
+            }
+        }
+
+        catalogue.failures.sort_by(|a, b| a.guid.cmp(&b.guid));
+        Ok(catalogue)
+    }
+
+    /// Fetches full event details and its recording variants.
+    pub fn fetch_event(&self, summary: &MediaEvent) -> Result<MediaEvent, MediaError> {
+        let url = summary.url.as_deref().ok_or_else(|| {
+            MediaError::MissingEventUrl(summary.guid.clone().unwrap_or_else(|| "<unknown>".into()))
+        })?;
+
+        Ok(self.http.get(url).send()?.error_for_status()?.json()?)
+    }
+
+    /// Fetches full event details directly by media.ccc.de event GUID.
+    pub fn fetch_event_by_guid(&self, guid: &str) -> Result<MediaEvent, MediaError> {
+        let url = format!("{API_BASE}/events/{guid}");
+        Ok(self.http.get(url).send()?.error_for_status()?.json()?)
+    }
+
+    /// Finds the media event for a Fahrplan event using its GUID.
+    ///
+    /// No title, slug, or fuzzy matching is performed.
+    pub fn find_event_for_schedule_event<'a>(
+        &self,
+        conference: &'a MediaConference,
+        schedule_event: &FahrplanEvent,
+    ) -> Option<&'a MediaEvent> {
+        let guid = schedule_event.guid.as_deref()?;
+
+        conference
+            .events
+            .iter()
+            .find(|media_event| media_event.guid.as_deref() == Some(guid))
+    }
+
+    /// Fetches the detailed VOD record associated with a Fahrplan event.
+    ///
+    /// Returns `None` when there is no GUID match or the event has no
+    /// playable audio/video recording. The caller should still display the
+    /// Fahrplan event in the schedule.
+    pub fn fetch_vod_for_schedule_event(
+        &self,
+        conference: &MediaConference,
+        schedule_event: &FahrplanEvent,
+    ) -> Result<Option<MediaEvent>, MediaError> {
+        if schedule_event.guid.is_none() {
+            return Ok(None);
+        }
+
+        let Some(summary) = self.find_event_for_schedule_event(conference, schedule_event) else {
+            return Ok(None);
+        };
+
+        let detail = self.fetch_event(summary)?;
+
+        if detail.has_playable_recordings() {
+            Ok(Some(detail))
+        } else {
+            Ok(None)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_media_event_and_recording_variants() {
+        let json = r#"
+        {
+          "guid": "68732111-cb3b-58b7-93d1-e5cfa3812bd5",
+          "title": "DIE WELT IST EINE PUDEL",
+          "persons": ["Speaker One"],
+          "recordings": [
+            {
+              "mime_type": "video/mp4",
+              "language": "deu",
+              "folder": "h264-hd",
+              "state": "new",
+              "recording_url": "https://cdn.example/video.mp4"
+            },
+            {
+              "mime_type": "audio/opus",
+              "language": "deu",
+              "folder": "opus",
+              "state": "auto",
+              "recording_url": "https://cdn.example/audio.opus"
+            },
+            {
+              "mime_type": "text/vtt",
+              "language": "eng",
+              "recording_url": "https://cdn.example/subtitles.vtt"
+            }
+          ]
+        }
+        "#;
+
+        let event: MediaEvent = serde_json::from_str(json).unwrap();
+
+        assert_eq!(
+            event.guid.as_deref(),
+            Some("68732111-cb3b-58b7-93d1-e5cfa3812bd5")
+        );
+        assert_eq!(event.recordings.len(), 3);
+        assert_eq!(event.playable_recordings().count(), 2);
+        assert!(event.has_playable_recordings());
+    }
+
+    #[test]
+    fn does_not_treat_processing_state_as_release_category() {
+        let recording = MediaRecording {
+            mime_type: Some("video/mp4".into()),
+            recording_url: Some("https://cdn.example/video.mp4".into()),
+            state: Some("new".into()),
+            ..Default::default()
+        };
+
+        assert!(recording.is_playable());
+
+        let automatic = MediaRecording {
+            state: Some("auto".into()),
+            ..recording.clone()
+        };
+
+        assert!(automatic.is_playable());
+    }
+
+    #[test]
+    fn ranks_original_language_and_keeps_all_variants() {
+        let event: MediaEvent = serde_json::from_str(r#"
+        {
+          "original_language": "deu",
+          "recordings": [
+            {"mime_type":"audio/mpeg","language":"deu","recording_url":"https://x/original.mp3"},
+            {"mime_type":"video/mp4","language":"eng","width":1920,"height":1080,"recording_url":"https://x/translated.mp4"},
+            {"mime_type":"video/webm;codecs=av01","language":"deu","width":1920,"height":1080,"recording_url":"https://x/av1.webm"},
+            {"mime_type":"video/mp4","language":"deu","width":1280,"height":720,"recording_url":"https://x/hd.mp4"},
+            {"mime_type":"audio/opus","language":"eng-deu-fra","recording_url":"https://x/multi.opus"}
+          ]
+        }
+        "#).unwrap();
+
+        let ranked = event.ranked_recordings();
+        assert_eq!(ranked.len(), 5);
+        assert_eq!(ranked[0].recording_url.as_deref(), Some("https://x/hd.mp4"));
+        assert_eq!(
+            ranked[1].recording_url.as_deref(),
+            Some("https://x/av1.webm")
+        );
+        assert_eq!(
+            ranked[2].recording_url.as_deref(),
+            Some("https://x/original.mp3")
+        );
+        assert_eq!(
+            ranked[3].recording_url.as_deref(),
+            Some("https://x/multi.opus")
+        );
+        assert_eq!(
+            ranked[4].recording_url.as_deref(),
+            Some("https://x/translated.mp4")
+        );
+        assert_eq!(
+            event
+                .preferred_recording()
+                .unwrap()
+                .recording_url
+                .as_deref(),
+            Some("https://x/hd.mp4")
+        );
+    }
+
+    #[test]
+    fn filters_recordings_by_language_and_kind() {
+        let event: MediaEvent = serde_json::from_str(r#"
+        {
+          "recordings": [
+            {"mime_type":"video/mp4","language":"deu","recording_url":"https://x/de.mp4"},
+            {"mime_type":"audio/opus","language":"eng-deu-fra","recording_url":"https://x/multi.opus"},
+            {"mime_type":"audio/mpeg","language":"eng","recording_url":"https://x/en.mp3"}
+          ]
+        }
+        "#).unwrap();
+
+        assert_eq!(event.recordings_for_language("deu").len(), 2);
+        assert_eq!(event.recordings_of_kind(MediaRecordingKind::Video).len(), 1);
+        assert_eq!(event.recordings_of_kind(MediaRecordingKind::Audio).len(), 2);
+        assert!(event.recordings[1].has_language("fra"));
+    }
+
+    #[test]
+    fn excludes_subtitles_and_recordings_without_urls() {
+        let subtitle = MediaRecording {
+            mime_type: Some("text/vtt".into()),
+            recording_url: Some("https://cdn.example/subtitles.vtt".into()),
+            ..Default::default()
+        };
+
+        let missing_url = MediaRecording {
+            mime_type: Some("video/mp4".into()),
+            ..Default::default()
+        };
+
+        assert!(!subtitle.is_playable());
+        assert!(!missing_url.is_playable());
+    }
+}
