@@ -161,7 +161,7 @@ fn build_ui(app: &gtk::Application) {
 
                 let labels: Vec<String> = conferences
                     .iter()
-                    .map(|conference| conference.display_title().to_owned())
+                    .map(ConferenceSummary::display_label)
                     .collect();
                 let label_refs: Vec<&str> = labels.iter().map(String::as_str).collect();
                 archive_selector_poll.set_model(Some(&gtk::StringList::new(&label_refs)));
