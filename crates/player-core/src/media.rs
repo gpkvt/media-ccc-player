@@ -47,7 +47,10 @@ pub struct ConferenceSummary {
 
 impl ConferenceSummary {
     pub fn display_title(&self) -> &str {
-        self.title.as_deref().filter(|title| !title.is_empty()).unwrap_or(&self.acronym)
+        self.title
+            .as_deref()
+            .filter(|title| !title.is_empty())
+            .unwrap_or(&self.acronym)
     }
 }
 
@@ -290,13 +293,16 @@ impl MediaCatalogue {
     }
 }
 
-
 fn parse_conference_archive(
     value: serde_json::Value,
 ) -> Result<Vec<ConferenceSummary>, MediaError> {
     let entries = value
         .as_array()
-        .or_else(|| value.get("conferences").and_then(serde_json::Value::as_array))
+        .or_else(|| {
+            value
+                .get("conferences")
+                .and_then(serde_json::Value::as_array)
+        })
         .ok_or_else(|| {
             MediaError::InvalidResponse("conference archive response is not an array".to_owned())
         })?;
@@ -536,7 +542,10 @@ mod tests {
         assert_eq!(conferences[0].acronym, "newer");
         assert_eq!(conferences[1].acronym, "older");
         assert_eq!(conferences[2].acronym, "empty");
-        assert_eq!(conferences[2].display_title(), "Conference without recordings");
+        assert_eq!(
+            conferences[2].display_title(),
+            "Conference without recordings"
+        );
     }
 
     #[test]
