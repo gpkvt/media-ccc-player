@@ -560,10 +560,22 @@ mod tests {
 
         assert_eq!(schedule.schedule.events.len(), 1);
         assert_eq!(event.guid.as_deref(), Some("event-guid"));
-        assert_eq!(event.start.as_ref().unwrap().to_rfc3339(), "2025-12-27T11:00:00+01:00");
-        assert_eq!(event.end.as_ref().unwrap().to_rfc3339(), "2025-12-27T11:30:00+01:00");
-        assert_eq!(event.room.as_ref().and_then(|room| room.name.as_deref()), Some("Stage A"));
-        assert_eq!(event.languages.as_deref(), Some(&["en".to_owned(), "de".to_owned()][..]));
+        assert_eq!(
+            event.start.as_ref().unwrap().to_rfc3339(),
+            "2025-12-27T11:00:00+01:00"
+        );
+        assert_eq!(
+            event.end.as_ref().unwrap().to_rfc3339(),
+            "2025-12-27T11:30:00+01:00"
+        );
+        assert_eq!(
+            event.room.as_ref().and_then(|room| room.name.as_deref()),
+            Some("Stage A")
+        );
+        assert_eq!(
+            event.languages.as_deref(),
+            Some(&["en".to_owned(), "de".to_owned()][..])
+        );
         assert!(event.has_recording_opt_out());
         assert_eq!(event.participants[0].guid.as_deref(), Some("speaker-guid"));
     }
