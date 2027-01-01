@@ -12,6 +12,7 @@ use std::{
 
 type ScheduleResult = Arc<Mutex<Option<Result<Fahrplan, String>>>>;
 type MediaResult = Arc<Mutex<Option<Result<MediaCatalogue, String>>>>;
+type ArchiveResult = Arc<Mutex<Option<Result<Vec<ConferenceSummary>, String>>>>;
 
 fn main() -> gtk::glib::ExitCode {
     let app = gtk::Application::builder()
@@ -125,8 +126,7 @@ fn build_ui(app: &gtk::Application) {
         );
     });
 
-    let archive_result: Arc<Mutex<Option<Result<Vec<ConferenceSummary>, String>>>> =
-        Arc::new(Mutex::new(None));
+    let archive_result: ArchiveResult = Arc::new(Mutex::new(None));
     let archive_worker = Arc::clone(&archive_result);
     thread::spawn(move || {
         let fetched = MediaClient::new()
@@ -253,6 +253,7 @@ fn build_ui(app: &gtk::Application) {
     });
 }
 
+#[allow(clippy::too_many_arguments)]
 fn load_archive_conference(
     acronym: String,
     schedule_urls: Vec<String>,
@@ -299,7 +300,7 @@ fn load_archive_conference(
         match fetched {
             Ok(fahrplan) => {
                 let actual_acronym = fahrplan.schedule.conference.acronym.clone();
-                if !actual_acronym.eq_ignore_ascii_case(&acronym) {
+                if !actual_acronym.is_empty() && !actual_acronym.eq_ignore_ascii_case(&acronym) {
                     poll_status.set_text(&format!(
                         "Schedule acronym mismatch: requested {acronym}, received {actual_acronym}."
                     ));
