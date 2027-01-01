@@ -26,6 +26,8 @@ pub struct Schedule {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Conference {
+    /// Empty for schedules that omit it (30C3 and 31C3).
+    #[serde(default)]
     pub acronym: String,
     pub title: String,
     #[serde(default)]
@@ -179,6 +181,7 @@ fn normalize_legacy_schedule(mut value: serde_json::Value) -> Option<serde_json:
                     let Some(name) = person
                         .get("name")
                         .or_else(|| person.get("public_name"))
+                        .or_else(|| person.get("full_public_name"))
                         .and_then(Value::as_str)
                     else {
                         continue;
@@ -652,6 +655,30 @@ mod tests {
             schedule.schedule.persons[0].url.as_deref(),
             Some("https://example.com/speaker")
         );
+    }
+
+    #[test]
+    fn accepts_old_schedules_without_acronym_and_with_full_public_name() {
+        let legacy = serde_json::json!({"schedule": {"conference": {
+            "title": "30C3",
+            "days": [{
+                "index": 0,
+                "date": "2013-12-27",
+                "day_start": "2013-12-27T10:00:00+01:00",
+                "day_end": "2013-12-28T05:00:00+01:00",
+                "rooms": {"Saal 1": [{
+                    "title": "Opening Event",
+                    "date": "2013-12-27T11:00:00+01:00",
+                    "duration": "00:30",
+                    "persons": [{"id": 1, "full_public_name": "Speaker"}]
+                }]}
+            }]
+        }}});
+
+        let schedule = Fahrplan::from_json(&legacy.to_string()).unwrap();
+
+        assert_eq!(schedule.schedule.conference.acronym, "");
+        assert_eq!(schedule.schedule.events[0].participants[0].name, "Speaker");
     }
 
     #[test]
