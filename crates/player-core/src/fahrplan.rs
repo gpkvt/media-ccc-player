@@ -119,7 +119,9 @@ fn normalize_legacy_schedule(mut value: serde_json::Value) -> Option<serde_json:
 
     let conference = schedule.get_mut("conference")?.as_object_mut()?;
     let days = conference.get_mut("days")?.as_array_mut()?;
+    let conference_acronym = conference.get("acronym")?.as_str()?.to_owned();
     let mut events = Vec::new();
+    let mut persons = Vec::new();
 
     for day in days.iter_mut() {
         let day_object = day.as_object_mut()?;
@@ -141,23 +143,40 @@ fn normalize_legacy_schedule(mut value: serde_json::Value) -> Option<serde_json:
                     event_object.remove("track");
                 }
 
-                let participants = event_object
+                let mut participants = Vec::new();
+                for person in event_object
                     .remove("persons")
                     .and_then(|persons| persons.as_array().cloned())
                     .unwrap_or_default()
-                    .into_iter()
-                    .filter_map(|person| {
-                        let name = person
-                            .get("name")
-                            .or_else(|| person.get("public_name"))
-                            .and_then(Value::as_str)?;
-                        Some(json!({
-                            "guid": person.get("guid").and_then(Value::as_str),
-                            "name": name,
-                            "role": "SPEAKER"
-                        }))
-                    })
-                    .collect::<Vec<_>>();
+                {
+                    let Some(name) = person
+                        .get("name")
+                        .or_else(|| person.get("public_name"))
+                        .and_then(Value::as_str)
+                    else {
+                        continue;
+                    };
+                    let guid = person.get("guid").and_then(Value::as_str);
+
+                    if let Some(guid) = guid {
+                        if !persons.iter().any(|existing: &Value| {
+                            existing.get("guid").and_then(Value::as_str) == Some(guid)
+                        }) {
+                            persons.push(json!({
+                                "guid": guid,
+                                "name": name,
+                                "biography": person.get("biography"),
+                                "url": person.get("url")
+                            }));
+                        }
+                    }
+
+                    participants.push(json!({
+                        "guid": guid,
+                        "name": name,
+                        "role": "SPEAKER"
+                    }));
+                }
                 event_object.insert("participants".to_owned(), Value::Array(participants));
 
                 if let Some(language) = event_object.remove("language") {
@@ -247,7 +266,7 @@ fn normalize_legacy_schedule(mut value: serde_json::Value) -> Option<serde_json:
     }
     conference.insert("tracks".to_owned(), Value::Array(tracks));
     schedule.insert("events".to_owned(), Value::Array(events));
-    schedule.insert("persons".to_owned(), json!([]));
+    schedule.insert("persons".to_owned(), Value::Array(persons));
     Some(value)
 }
 
@@ -566,7 +585,9 @@ mod tests {
                                 "do_not_record": true,
                                 "persons": [{
                                     "guid": "speaker-guid",
-                                    "name": "Legacy speaker"
+                                    "name": "Legacy speaker",
+                                    "biography": "Legacy biography",
+                                    "url": "https://example.com/speaker"
                                 }]
                             }]
                         }
@@ -599,6 +620,8 @@ mod tests {
         );
         assert!(event.has_recording_opt_out());
         assert_eq!(event.participants[0].guid.as_deref(), Some("speaker-guid"));
+        assert_eq!(schedule.schedule.persons[0].biography.as_deref(), Some("Legacy biography"));
+        assert_eq!(schedule.schedule.persons[0].url.as_deref(), Some("https://example.com/speaker"));
     }
 
     #[test]
