@@ -60,6 +60,17 @@ impl ConferenceSummary {
         .find_map(extract_conference_year)
     }
 
+    pub fn is_congress(&self) -> bool {
+        self.slug
+            .as_deref()
+            .is_some_and(|slug| slug.starts_with("congress/"))
+            || self
+                .acronym
+                .to_ascii_lowercase()
+                .strip_suffix("c3")
+                .is_some_and(|number| !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()))
+    }
+
     pub fn schedule_url_candidates(&self) -> Vec<String> {
         let mut candidates = Vec::new();
 
@@ -628,6 +639,22 @@ mod tests {
         };
         assert_eq!(from_url.year(), Some(2025));
         assert_eq!(from_url.display_label(), "2025 · special-event");
+    }
+
+    #[test]
+    fn identifies_congresses_without_including_other_conferences() {
+        let congress = ConferenceSummary {
+            acronym: "39c3".to_owned(),
+            ..ConferenceSummary::default()
+        };
+        let other = ConferenceSummary {
+            acronym: "datengarten".to_owned(),
+            slug: Some("events/datengarten".to_owned()),
+            ..ConferenceSummary::default()
+        };
+
+        assert!(congress.is_congress());
+        assert!(!other.is_congress());
     }
 
     #[test]
