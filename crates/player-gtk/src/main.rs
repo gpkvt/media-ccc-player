@@ -1,3 +1,4 @@
+mod gronkh_page;
 mod history;
 mod playback;
 mod player_window;
@@ -5,7 +6,7 @@ mod progress;
 
 use gtk::prelude::*;
 use history::WatchHistory;
-use playback::{TalkPlayer, format_time};
+use playback::TalkPlayer;
 use player_core::{
     ConferenceSummary, Fahrplan, MediaCatalogue, MediaClient, MediaEvent, MediaRecording,
 };
@@ -83,7 +84,24 @@ fn build_ui(app: &gtk::Application, history: &Rc<WatchHistory>) {
     scrolled.set_child(Some(&list));
     root.append(&scrolled);
 
-    window.set_child(Some(&root));
+    let pages = gtk::Stack::new();
+    pages.add_titled(&root, None, "media.ccc.de");
+    let gronkh = gronkh_page::build(window.upcast_ref(), history);
+    gronkh.set_margin_top(12);
+    gronkh.set_margin_bottom(12);
+    gronkh.set_margin_start(12);
+    gronkh.set_margin_end(12);
+    pages.add_titled(&gronkh, None, "Gronkh.tv");
+
+    let switcher = gtk::StackSwitcher::new();
+    switcher.set_stack(Some(&pages));
+    switcher.set_halign(gtk::Align::Center);
+    switcher.set_margin_top(12);
+
+    let layout = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    layout.append(&switcher);
+    layout.append(&pages);
+    window.set_child(Some(&layout));
     window.present();
 
     let schedule: Rc<RefCell<Option<Fahrplan>>> = Rc::default();
@@ -784,6 +802,7 @@ fn show_event_window(
     player.set_visible(false);
 
     let controls = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let mut error_label = None;
 
     if recordings.is_empty() {
         let message = gtk::Label::new(Some(
@@ -804,30 +823,8 @@ fn show_event_window(
         selector.set_selected(0);
         selector.set_tooltip_text(Some("Available recordings"));
 
-        let play = gtk::Button::new();
-        let start_over = gtk::Button::with_label("Start over");
-        controls.append(&play);
-        controls.append(&start_over);
-        controls.append(&selector);
-
         let guid = event.guid.clone().unwrap_or_default();
         let talk_player = TalkPlayer::new(player.clone(), Rc::clone(history), guid);
-
-        let update_buttons = {
-            let talk_player = Rc::downgrade(&talk_player);
-            let play = play.clone();
-            let start_over = start_over.clone();
-            move || {
-                let resume_at = talk_player.upgrade().and_then(|player| player.resume_at());
-                play.set_label(&match resume_at {
-                    Some(position) => format!("▶ Resume at {}", format_time(position)),
-                    None => "▶ Play".to_owned(),
-                });
-                start_over.set_visible(resume_at.is_some());
-            }
-        };
-        update_buttons();
-        talk_player.connect_saved(update_buttons);
 
         let play_selected = {
             let talk_player = Rc::clone(&talk_player);
@@ -839,11 +836,9 @@ fn show_event_window(
                 }
             }
         };
-
-        let resume_selected = play_selected.clone();
-        let resume_player = Rc::clone(&talk_player);
-        play.connect_clicked(move |_| resume_selected(resume_player.resume_at().unwrap_or(0)));
-        start_over.connect_clicked(move |_| play_selected(0));
+        talk_player.add_buttons(&controls, play_selected);
+        controls.append(&selector);
+        error_label = Some(talk_player.error_label().clone());
 
         let switch_player = Rc::clone(&talk_player);
         selector.connect_selected_notify(move |dropdown| {
@@ -852,16 +847,7 @@ fn show_event_window(
             }
         });
 
-        // Quitting the application does not close the talk windows first.
-        if let Some(app) = gtk::gio::Application::default() {
-            let quit_player = Rc::downgrade(&talk_player);
-            app.connect_shutdown(move |_| {
-                if let Some(player) = quit_player.upgrade() {
-                    player.stop();
-                }
-            });
-        }
-        window.connect_unrealize(move |_| talk_player.stop());
+        talk_player.stop_with(&window);
     }
 
     let scrolled = gtk::ScrolledWindow::builder()
@@ -871,6 +857,9 @@ fn show_event_window(
         .build();
 
     root.append(&scrolled);
+    if let Some(error_label) = &error_label {
+        root.append(error_label);
+    }
 
     let close = gtk::Button::with_label("Close");
     close.set_halign(gtk::Align::End);
