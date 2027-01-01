@@ -57,18 +57,6 @@ impl ConferenceSummary {
         .into_iter()
         .flatten()
         .find_map(extract_conference_year)
-        .or_else(|| {
-            let digits: String = self
-                .acronym
-                .chars()
-                .take_while(char::is_ascii_digit)
-                .collect();
-            let number = digits.parse::<i32>().ok()?;
-            self.acronym
-                .to_ascii_lowercase()
-                .contains("c3")
-                .then_some(1986 + number)
-        })
     }
 
     pub fn display_title(&self) -> &str {
@@ -591,7 +579,7 @@ mod tests {
     }
 
     #[test]
-    fn derives_conference_year_from_schedule_url_and_congress_acronym() {
+    fn derives_conference_year_from_schedule_url() {
         let from_url = ConferenceSummary {
             acronym: "special-event".to_owned(),
             schedule_url: Some(
@@ -599,13 +587,7 @@ mod tests {
             ),
             ..ConferenceSummary::default()
         };
-        let from_acronym = ConferenceSummary {
-            acronym: "39c3".to_owned(),
-            ..ConferenceSummary::default()
-        };
-
         assert_eq!(from_url.year(), Some(2025));
-        assert_eq!(from_acronym.year(), Some(2025));
         assert_eq!(from_url.display_label(), "2025 · special-event");
     }
 
