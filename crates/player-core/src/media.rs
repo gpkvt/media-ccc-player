@@ -64,7 +64,10 @@ impl ConferenceSummary {
                 .take_while(char::is_ascii_digit)
                 .collect();
             let number = digits.parse::<i32>().ok()?;
-            self.acronym.to_ascii_lowercase().contains("c3").then_some(1986 + number)
+            self.acronym
+                .to_ascii_lowercase()
+                .contains("c3")
+                .then_some(1986 + number)
         })
     }
 
