@@ -207,26 +207,19 @@ fn build_ui(app: &gtk::Application) {
                         selected_list.remove(&child);
                     }
 
-                    let schedule_urls = conference.schedule_url_candidates();
-                    if schedule_urls.is_empty() {
-                        selected_status.set_text(&format!(
-                            "{} has no published schedule URL.",
-                            conference.display_title()
-                        ));
-                        return;
-                    }
-
                     load_archive_conference(
                         conference.acronym.clone(),
-                        schedule_urls,
-                        selected_status.clone(),
-                        selected_list.clone(),
-                        selected_search.clone(),
-                        Rc::clone(&selected_schedule),
-                        Rc::clone(&selected_media),
-                        Rc::clone(&selected_visible),
-                        Rc::clone(&selected_generation),
-                        request_generation,
+                        conference.schedule_url_candidates(),
+                        ConferenceView {
+                            status: selected_status.clone(),
+                            list: selected_list.clone(),
+                            search: selected_search.clone(),
+                            schedule: Rc::clone(&selected_schedule),
+                            media: Rc::clone(&selected_media),
+                            visible_events: Rc::clone(&selected_visible),
+                            generation: Rc::clone(&selected_generation),
+                            request_generation,
+                        },
                     );
                 });
 
@@ -253,20 +246,41 @@ fn build_ui(app: &gtk::Application) {
     });
 }
 
-#[allow(clippy::too_many_arguments)]
-fn load_archive_conference(
-    acronym: String,
-    schedule_urls: Vec<String>,
+/// The widgets and state that one conference selection loads into.
+#[derive(Clone)]
+struct ConferenceView {
     status: gtk::Label,
     list: gtk::ListBox,
     search: gtk::SearchEntry,
-    schedule_store: Rc<RefCell<Option<Fahrplan>>>,
-    media_store: Rc<RefCell<Option<MediaCatalogue>>>,
+    schedule: Rc<RefCell<Option<Fahrplan>>>,
+    media: Rc<RefCell<Option<MediaCatalogue>>>,
     visible_events: Rc<RefCell<Vec<Option<usize>>>>,
     generation: Rc<Cell<u64>>,
     request_generation: u64,
-) {
-    status.set_text(&format!("Loading {acronym} schedule…"));
+}
+
+impl ConferenceView {
+    /// A newer selection makes this one's pending results obsolete.
+    fn is_stale(&self) -> bool {
+        self.generation.get() != self.request_generation
+    }
+
+    fn render(&self) {
+        if let Some(fahrplan) = self.schedule.borrow().as_ref() {
+            render_events(
+                &self.list,
+                &self.visible_events,
+                fahrplan,
+                self.media.borrow().as_ref(),
+                self.search.text().as_str(),
+            );
+        }
+    }
+}
+
+fn load_archive_conference(acronym: String, schedule_urls: Vec<String>, view: ConferenceView) {
+    view.status
+        .set_text(&format!("Loading {acronym} schedule…"));
     let result: ScheduleResult = Arc::new(Mutex::new(None));
     let worker_result = Arc::clone(&result);
     thread::spawn(move || {
@@ -276,16 +290,8 @@ fn load_archive_conference(
             .expect("schedule result mutex poisoned") = Some(fetched);
     });
 
-    let poll_status = status.clone();
-    let poll_list = list.clone();
-    let poll_search = search.clone();
-    let poll_schedule = Rc::clone(&schedule_store);
-    let poll_media = Rc::clone(&media_store);
-    let poll_visible = Rc::clone(&visible_events);
-    let poll_generation = Rc::clone(&generation);
-
     gtk::glib::timeout_add_local(Duration::from_millis(100), move || {
-        if poll_generation.get() != request_generation {
+        if view.is_stale() {
             return gtk::glib::ControlFlow::Break;
         }
 
@@ -297,110 +303,95 @@ fn load_archive_conference(
             return gtk::glib::ControlFlow::Continue;
         };
 
-        match fetched {
+        // Without a usable schedule, the recordings are listed on their own.
+        let problem = match fetched {
             Ok(fahrplan) => {
-                let actual_acronym = fahrplan.schedule.conference.acronym.clone();
-                if !actual_acronym.is_empty() && !actual_acronym.eq_ignore_ascii_case(&acronym) {
-                    poll_status.set_text(&format!(
-                        "Schedule acronym mismatch: requested {acronym}, received {actual_acronym}."
-                    ));
-                    return gtk::glib::ControlFlow::Break;
-                }
-
-                *poll_schedule.borrow_mut() = Some(fahrplan);
-                *poll_media.borrow_mut() = None;
-
-                if let Some(loaded) = poll_schedule.borrow().as_ref() {
-                    poll_status.set_text(&format!(
+                let actual = &fahrplan.schedule.conference.acronym;
+                if !actual.is_empty() && !actual.eq_ignore_ascii_case(&acronym) {
+                    Some(format!("schedule belongs to {actual}"))
+                } else if fahrplan.schedule.events.is_empty() {
+                    Some("schedule is empty".to_owned())
+                } else {
+                    view.status.set_text(&format!(
                         "{} · {} sessions · Loading recordings…",
-                        loaded.schedule.conference.title,
-                        loaded.schedule.events.len()
+                        fahrplan.schedule.conference.title,
+                        fahrplan.schedule.events.len()
                     ));
-                    render_events(
-                        &poll_list,
-                        &poll_visible,
-                        loaded,
-                        None,
-                        poll_search.text().as_str(),
-                    );
+                    *view.schedule.borrow_mut() = Some(fahrplan);
+                    view.render();
+                    None
                 }
+            }
+            Err(error) => Some(error),
+        };
 
-                let media_result: MediaResult = Arc::new(Mutex::new(None));
-                let worker_result = Arc::clone(&media_result);
-                let media_acronym = acronym.clone();
-                thread::spawn(move || {
-                    let fetched = MediaClient::new()
-                        .fetch_catalogue(&media_acronym)
-                        .map_err(|error| error.to_string());
-                    *worker_result.lock().expect("media result mutex poisoned") = Some(fetched);
-                });
+        if problem.is_some() {
+            view.status
+                .set_text(&format!("No {acronym} schedule · Loading recordings…"));
+        }
+        load_recordings(acronym.clone(), problem, view.clone());
 
-                let media_status = poll_status.clone();
-                let media_list = poll_list.clone();
-                let media_schedule = Rc::clone(&poll_schedule);
-                let media_store = Rc::clone(&poll_media);
-                let media_visible = Rc::clone(&poll_visible);
-                let media_query = poll_search.clone();
-                let media_generation = Rc::clone(&poll_generation);
-                gtk::glib::timeout_add_local(Duration::from_millis(100), move || {
-                    if media_generation.get() != request_generation {
-                        return gtk::glib::ControlFlow::Break;
-                    }
+        gtk::glib::ControlFlow::Break
+    });
+}
 
-                    let fetched = media_result
-                        .lock()
-                        .expect("media result mutex poisoned")
-                        .take();
-                    let Some(fetched) = fetched else {
-                        return gtk::glib::ControlFlow::Continue;
+fn load_recordings(acronym: String, schedule_problem: Option<String>, view: ConferenceView) {
+    let result: MediaResult = Arc::new(Mutex::new(None));
+    let worker_result = Arc::clone(&result);
+    let worker_acronym = acronym.clone();
+    thread::spawn(move || {
+        let fetched = MediaClient::new()
+            .fetch_catalogue(&worker_acronym)
+            .map_err(|error| error.to_string());
+        *worker_result.lock().expect("media result mutex poisoned") = Some(fetched);
+    });
+
+    gtk::glib::timeout_add_local(Duration::from_millis(100), move || {
+        if view.is_stale() {
+            return gtk::glib::ControlFlow::Break;
+        }
+
+        let fetched = result.lock().expect("media result mutex poisoned").take();
+        let Some(fetched) = fetched else {
+            return gtk::glib::ControlFlow::Continue;
+        };
+
+        match fetched {
+            Ok(catalogue) => {
+                if schedule_problem.is_some() {
+                    *view.schedule.borrow_mut() = Some(catalogue.conference.to_fahrplan(&acronym));
+                }
+                if let Some(fahrplan) = view.schedule.borrow().as_ref() {
+                    let available = fahrplan
+                        .schedule
+                        .events
+                        .iter()
+                        .filter_map(|event| catalogue.event_by_guid(event.guid.as_deref()?))
+                        .filter(|event| event.has_playable_recordings())
+                        .count();
+                    let sessions = fahrplan.schedule.events.len();
+                    let source = if schedule_problem.is_some() {
+                        "No schedule available, showing recordings only".to_owned()
+                    } else {
+                        format!("{sessions} sessions")
                     };
-
-                    match fetched {
-                        Ok(catalogue) => {
-                            let failures = catalogue.failures.len();
-                            *media_store.borrow_mut() = Some(catalogue);
-                            if let Some(fahrplan) = media_schedule.borrow().as_ref() {
-                                let media_ref = media_store.borrow();
-                                let available = fahrplan
-                                    .schedule
-                                    .events
-                                    .iter()
-                                    .filter(|event| {
-                                        event.guid.as_deref().is_some_and(|guid| {
-                                            media_ref
-                                                .as_ref()
-                                                .and_then(|media| media.event_by_guid(guid))
-                                                .is_some_and(MediaEvent::has_playable_recordings)
-                                        })
-                                    })
-                                    .count();
-                                media_status.set_text(&format!(
-                                    "{} · {} sessions · {} with VOD · {} media errors",
-                                    fahrplan.schedule.conference.title,
-                                    fahrplan.schedule.events.len(),
-                                    available,
-                                    failures
-                                ));
-                                render_events(
-                                    &media_list,
-                                    &media_visible,
-                                    fahrplan,
-                                    media_ref.as_ref(),
-                                    media_query.text().as_str(),
-                                );
-                            }
-                        }
-                        Err(error) => {
-                            media_status
-                                .set_text(&format!("Media catalogue could not be loaded: {error}"));
-                        }
-                    }
-
-                    gtk::glib::ControlFlow::Break
-                });
+                    view.status.set_text(&format!(
+                        "{} · {source} · {available} with VOD · {} media errors",
+                        fahrplan.schedule.conference.title,
+                        catalogue.failures.len()
+                    ));
+                }
+                *view.media.borrow_mut() = Some(catalogue);
+                view.render();
             }
             Err(error) => {
-                poll_status.set_text(&format!("Could not load schedule: {error}"));
+                let text = match &schedule_problem {
+                    Some(problem) => {
+                        format!("Could not load schedule ({problem}) or recordings ({error})")
+                    }
+                    None => format!("Media catalogue could not be loaded: {error}"),
+                };
+                view.status.set_text(&text);
             }
         }
 
