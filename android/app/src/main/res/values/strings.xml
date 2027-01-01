@@ -35,7 +35,7 @@
     <string name="player_hint">◀ ▶ Seek · OK Play or pause · ▼ Options</string>
     <string name="player_paused">Paused</string>
     <string name="playback_failed">Playback failed: %1$s</string>
-    <string name="playback_failed_hint">Press OK to try again, or ▼ to choose another version.</string>
+    <string name="playback_failed_hint">Press OK to try again, or ▼ for the options.</string>
     <string name="audio_track">Audio</string>
     <string name="audio_track_number">Track %1$d</string>
     <string name="speed">Speed</string>

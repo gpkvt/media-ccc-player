@@ -2,6 +2,7 @@ package org.gpkvt.mediacccplayer.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,7 +33,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
@@ -85,6 +89,14 @@ private fun Congresses(model: PlayerViewModel, focus: FocusMemory) {
         is Load.Ready -> if (congresses.value.isEmpty()) {
             Message(stringResource(R.string.archive_empty))
         } else {
+            // Waiting on the congress that loads, and not on the topmost source, tells
+            // the arrival of its talks from a move that the user made meanwhile.
+            LaunchedEffect(Unit) {
+                val place = focus.wanted ?: focus.last
+                if (place == null || place == GRONKH) {
+                    focus.wanted = model.selectedCongress?.let(::congressKey)
+                }
+            }
             Programme(model, focus)
         }
     }
@@ -93,12 +105,29 @@ private fun Congresses(model: PlayerViewModel, focus: FocusMemory) {
 @Composable
 private fun Sources(model: PlayerViewModel, focus: FocusMemory) {
     val congresses = (model.congresses as? Load.Ready)?.value.orEmpty()
+    val selectedKey =
+        if (model.gronkhSelected) GRONKH else model.selectedCongress?.let(::congressKey)
+    val selected = remember { FocusRequester() }
+    val list = rememberLazyListState()
+    fun Modifier.marked(key: String) = if (key == selectedKey) focusRequester(selected) else this
 
     LazyColumn(
         modifier = Modifier
             .width(228.dp)
             .fillMaxHeight()
+            .focusProperties {
+                // Left leads to the selected source instead of the nearest one.
+                onEnter = {
+                    if (requestedFocusDirection == FocusDirection.Left &&
+                        list.layoutInfo.visibleItemsInfo.any { it.key == selectedKey }
+                    ) {
+                        selected.requestFocus()
+                    }
+                }
+            }
+            .focusGroup()
             .background(MaterialTheme.colorScheme.surfaceVariant),
+        state = list,
         contentPadding = PaddingValues(
             start = OverscanHorizontal,
             top = OverscanVertical,
@@ -112,7 +141,10 @@ private fun Sources(model: PlayerViewModel, focus: FocusMemory) {
                 selected = model.gronkhSelected,
                 onClick = model::selectGronkh,
                 headlineContent = { Text(stringResource(R.string.gronkh), maxLines = 1) },
-                modifier = Modifier.padding(bottom = 12.dp).remembersFocus(focus, GRONKH),
+                modifier = Modifier
+                    .padding(bottom = 12.dp)
+                    .marked(GRONKH)
+                    .remembersFocus(focus, GRONKH),
             )
         }
         items(congresses, key = { congressKey(it) }) { congress ->
@@ -122,7 +154,9 @@ private fun Sources(model: PlayerViewModel, focus: FocusMemory) {
                 onClick = { model.selectCongress(congress) },
                 headlineContent = { Text(congress.acronym.uppercase(), maxLines = 1) },
                 trailingContent = congress.year?.let { { Text(it.toString()) } },
-                modifier = Modifier.remembersFocus(focus, congressKey(congress)),
+                modifier = Modifier
+                    .marked(congressKey(congress))
+                    .remembersFocus(focus, congressKey(congress)),
             )
         }
     }
@@ -264,9 +298,8 @@ private fun Days(loaded: LoadedCongress, model: PlayerViewModel, focus: FocusMem
 
     // Move on to the talks, unless the user went elsewhere while they loaded.
     LaunchedEffect(loaded) {
-        // Until the archive is loaded, only gronkh.tv can have the focus.
         val place = focus.wanted ?: focus.last
-        if (place == null || place == GRONKH || place == congressKey(loaded.congress)) {
+        if (place == null || place == congressKey(loaded.congress)) {
             focus.wanted = talks.firstOrNull()?.let(::talkKey)
         }
     }

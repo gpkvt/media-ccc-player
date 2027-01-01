@@ -16,6 +16,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 
+private const val SETTLE_FRAMES = 5
+
 /**
  * Remembers which item of a screen has the focus and gives it back on return.
  *
@@ -42,15 +44,27 @@ fun rememberFocusMemory(initial: String? = null): FocusMemory = rememberSaveable
 fun Modifier.remembersFocus(memory: FocusMemory, key: String): Modifier {
     val requester = remember { FocusRequester() }
     val wanted = memory.wanted == key
+    val focused = remember { mutableStateOf(false) }
     LaunchedEffect(wanted) {
         if (wanted) {
             // An item of a lazy list may still need a frame until it can be focused.
             while (!requester.requestFocus(FocusDirection.Enter)) withFrameNanos {}
+            // Android clears the focus when the screen that had it goes away, which
+            // may happen only now. Focus that moved to another item stays there.
+            repeat(SETTLE_FRAMES) {
+                withFrameNanos {}
+                if (!focused.value && memory.last == key) {
+                    requester.requestFocus(FocusDirection.Enter)
+                }
+            }
             // Something else may be wanted by now.
             if (memory.wanted == key) memory.wanted = null
         }
     }
     return this
         .focusRequester(requester)
-        .onFocusChanged { if (it.hasFocus) memory.last = key }
+        .onFocusChanged {
+            focused.value = it.hasFocus
+            if (it.hasFocus) memory.last = key
+        }
 }
