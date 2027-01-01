@@ -195,16 +195,18 @@ fn build_ui(app: &gtk::Application) {
                     selected_generation.set(selected_generation.get().wrapping_add(1));
                     let request_generation = selected_generation.get();
 
-                    let Some(schedule_url) = conference.schedule_url.clone() else {
+                    let schedule_urls = conference.schedule_url_candidates();
+                    if schedule_urls.is_empty() {
                         selected_status.set_text(&format!(
                             "{} has no published schedule URL.",
                             conference.display_title()
                         ));
                         return;
-                    };
+                    }
+
                     load_archive_conference(
                         conference.acronym.clone(),
-                        schedule_url,
+                        schedule_urls,
                         selected_status.clone(),
                         selected_list.clone(),
                         selected_search.clone(),
@@ -241,7 +243,7 @@ fn build_ui(app: &gtk::Application) {
 
 fn load_archive_conference(
     acronym: String,
-    schedule_url: String,
+    schedule_urls: Vec<String>,
     status: gtk::Label,
     list: gtk::ListBox,
     search: gtk::SearchEntry,
@@ -255,7 +257,7 @@ fn load_archive_conference(
     let result: ScheduleResult = Arc::new(Mutex::new(None));
     let worker_result = Arc::clone(&result);
     thread::spawn(move || {
-        let fetched = Fahrplan::fetch(&schedule_url).map_err(|error| error.to_string());
+        let fetched = Fahrplan::fetch_any(&schedule_urls).map_err(|error| error.to_string());
         *worker_result
             .lock()
             .expect("schedule result mutex poisoned") = Some(fetched);
