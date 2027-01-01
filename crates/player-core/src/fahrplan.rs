@@ -269,9 +269,10 @@ fn normalize_legacy_schedule(mut value: serde_json::Value) -> Option<serde_json:
                 .and_then(|track| track.get("slug"))
                 .and_then(Value::as_str)
             {
-                if !tracks.iter().any(|track: &Value| {
-                    track.get("slug").and_then(Value::as_str) == Some(slug)
-                }) {
+                if !tracks
+                    .iter()
+                    .any(|track: &Value| track.get("slug").and_then(Value::as_str) == Some(slug))
+                {
                     tracks.push(json!({"name": slug, "slug": slug}));
                 }
             }
