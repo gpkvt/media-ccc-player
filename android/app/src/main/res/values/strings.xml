@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="app_name">media.ccc.de Player</string>
-    <string name="archive_title">Congress archive</string>
-    <string name="archive_loading">Loading the conference archive…</string>
-    <string name="archive_empty">The conference archive is empty.</string>
-    <string name="archive_failed">Could not load the conference archive: %1$s</string>
-    <string name="retry">Try again</string>
-</resources>
