@@ -192,6 +192,9 @@ fn build_ui(app: &gtk::Application) {
                         return;
                     }
 
+                    selected_generation.set(selected_generation.get().wrapping_add(1));
+                    let request_generation = selected_generation.get();
+
                     let Some(schedule_url) = conference.schedule_url.clone() else {
                         selected_status.set_text(&format!(
                             "{} has no published schedule URL.",
@@ -199,9 +202,6 @@ fn build_ui(app: &gtk::Application) {
                         ));
                         return;
                     };
-
-                    selected_generation.set(selected_generation.get().wrapping_add(1));
-                    let request_generation = selected_generation.get();
                     load_archive_conference(
                         conference.acronym.clone(),
                         schedule_url,
