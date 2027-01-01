@@ -26,6 +26,9 @@ pub enum MediaError {
 
     #[error("Fahrplan event has no GUID")]
     MissingScheduleGuid,
+
+    #[error("invalid media.ccc.de response: {0}")]
+    InvalidResponse(String),
 }
 
 /// Lightweight entry in the public conference archive.
@@ -316,9 +319,9 @@ impl MediaClient {
             .as_array()
             .or_else(|| value.get("conferences").and_then(serde_json::Value::as_array))
             .ok_or_else(|| {
-                reqwest::Error::from(std::io::Error::other(
-                    "conference archive response is not an array",
-                ))
+                MediaError::InvalidResponse(
+                    "conference archive response is not an array".to_owned(),
+                )
             })?;
 
         let mut conferences: Vec<ConferenceSummary> = entries
@@ -326,9 +329,7 @@ impl MediaClient {
             .cloned()
             .map(serde_json::from_value)
             .collect::<Result<_, _>>()
-            .map_err(|error| {
-                reqwest::Error::from(std::io::Error::other(error.to_string()))
-            })?;
+            .map_err(|error| MediaError::InvalidResponse(error.to_string()))?;
 
         conferences.sort_by(|left, right| {
             let left_date = left
