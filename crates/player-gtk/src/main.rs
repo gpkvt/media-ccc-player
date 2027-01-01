@@ -1,5 +1,6 @@
 mod history;
 mod playback;
+mod player_window;
 mod progress;
 
 use gtk::prelude::*;
@@ -641,8 +642,8 @@ fn show_event_window(
 
     let window = gtk::Window::builder()
         .title(&event.title)
-        .default_width(1000)
-        .default_height(760)
+        .default_width(1200)
+        .default_height(820)
         .transient_for(parent)
         .modal(false)
         .build();
@@ -780,9 +781,9 @@ fn show_event_window(
         .unwrap_or_default();
 
     let player = gtk::Video::new();
-    player.set_hexpand(true);
-    player.set_vexpand(true);
     player.set_visible(false);
+
+    let controls = gtk::Box::new(gtk::Orientation::Horizontal, 8);
 
     if recordings.is_empty() {
         let message = gtk::Label::new(Some(
@@ -799,21 +800,15 @@ fn show_event_window(
             .filter_map(|recording| recording.recording_url.clone())
             .collect();
 
-        let heading = gtk::Label::new(Some("Available recordings"));
-        heading.set_xalign(0.0);
-        heading.add_css_class("title-3");
-        content.append(&heading);
-
         let selector = gtk::DropDown::from_strings(&label_refs);
         selector.set_selected(0);
-        content.append(&selector);
+        selector.set_tooltip_text(Some("Available recordings"));
 
         let play = gtk::Button::new();
         let start_over = gtk::Button::with_label("Start over");
-        let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        buttons.append(&play);
-        buttons.append(&start_over);
-        content.append(&buttons);
+        controls.append(&play);
+        controls.append(&start_over);
+        controls.append(&selector);
 
         let guid = event.guid.clone().unwrap_or_default();
         let talk_player = TalkPlayer::new(player.clone(), Rc::clone(history), guid);
@@ -867,8 +862,6 @@ fn show_event_window(
             });
         }
         window.connect_unrealize(move |_| talk_player.stop());
-
-        content.append(&player);
     }
 
     let scrolled = gtk::ScrolledWindow::builder()
@@ -881,11 +874,13 @@ fn show_event_window(
 
     let close = gtk::Button::with_label("Close");
     close.set_halign(gtk::Align::End);
+    close.set_hexpand(true);
     let close_window = window.clone();
     close.connect_clicked(move |_| close_window.close());
-    root.append(&close);
+    controls.append(&close);
+    root.append(&controls);
 
-    window.set_child(Some(&root));
+    player_window::set_content(&window, &player, &root);
     window.present();
 }
 
