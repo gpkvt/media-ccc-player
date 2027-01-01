@@ -192,6 +192,57 @@ class RemoteNavigationTest {
         assertFocused("Day 2")
     }
 
+    private fun openGronkh() {
+        press(KeyEvent.KEYCODE_DPAD_LEFT)
+        focus("Gronkh.tv", KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_UP)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitForFocus("Stream 0")
+    }
+
+    @Test
+    fun streamsLoadWhileScrolling() {
+        openGronkh()
+        repeat(9) {
+            press(KeyEvent.KEYCODE_DPAD_DOWN)
+            compose.waitForIdle()
+        }
+        waitForFocus("Stream 27")
+
+        press(KeyEvent.KEYCODE_BACK)
+        waitForFocus("Search")
+    }
+
+    @Test
+    fun playsAStreamFromAChapterAndListsChaptersInTheOptions() {
+        openGronkh()
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitForFocus("Play")
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        focus("Some Game", KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_UP)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.waitUntil { compose.onAllNodes(hasTestTag("player")).fetchSemanticsNodes().isNotEmpty() }
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.onNodeWithTag("options").assertExists()
+        waitForFocus("Some Game")
+        press(KeyEvent.KEYCODE_BACK)
+        compose.onNodeWithTag("options").assertDoesNotExist()
+        compose.onNodeWithTag("player").assertIsFocused()
+    }
+
+    @Test
+    fun searchesStreams() {
+        openGronkh()
+        press(KeyEvent.KEYCODE_DPAD_UP)
+        assertFocused("Search")
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.onNodeWithTag("query").assertIsFocused().performTextInput("29")
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasText("Stream 29")).fetchSemanticsNodes().isNotEmpty()
+        }
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        waitForFocus("Stream 29")
+    }
+
     private fun press(keyCode: Int) {
         compose.runOnUiThread {
             compose.activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))

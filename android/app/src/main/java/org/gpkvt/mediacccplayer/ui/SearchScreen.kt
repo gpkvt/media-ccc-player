@@ -36,17 +36,36 @@ import androidx.tv.material3.Text
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import org.gpkvt.mediacccplayer.Load
 import org.gpkvt.mediacccplayer.LoadedCongress
 import org.gpkvt.mediacccplayer.PlayerViewModel
 import org.gpkvt.mediacccplayer.R
-import org.gpkvt.mediacccplayer.Screen
-import org.gpkvt.mediacccplayer.core.Talk
 
 @Composable
-fun SearchScreen(loaded: LoadedCongress, model: PlayerViewModel) {
+fun TalkSearch(loaded: LoadedCongress, model: PlayerViewModel) {
+    SearchScreen(stringResource(R.string.search_hint, loaded.title)) { query ->
+        val talks = withContext(Dispatchers.Default) { loaded.programme.search(query) }
+        Load.Ready(talks.map { talkCard(it, model) })
+    }
+}
+
+@Composable
+fun StreamSearch(model: PlayerViewModel) {
+    SearchScreen(stringResource(R.string.search_streams_hint)) { query ->
+        when (val streams = model.searchStreams(query)) {
+            Load.Loading -> Load.Loading
+            is Load.Failed -> streams
+            is Load.Ready -> Load.Ready(streams.value.map { streamCard(it, model) })
+        }
+    }
+}
+
+@Composable
+private fun SearchScreen(hint: String, search: suspend (String) -> Load<List<CardItem>>) {
     val focus = rememberFocusMemory("query")
     var query by rememberSaveable { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<Talk>?>(null) }
+    var results by remember { mutableStateOf<Load<List<CardItem>>?>(null) }
+    var searched by rememberSaveable { mutableStateOf("") }
     var fieldFocused by remember { mutableStateOf(false) }
 
     LaunchedEffect(query) {
@@ -54,12 +73,14 @@ fun SearchScreen(loaded: LoadedCongress, model: PlayerViewModel) {
             results = null
             return@LaunchedEffect
         }
-        if (results != null) delay(200)
-        results = withContext(Dispatchers.Default) { loaded.programme.search(query) }
+        // Waits for a pause in typing. Coming back shows the results at once.
+        if (query != searched) delay(400)
+        results = search(query)
+        searched = query
     }
 
     val goToResults: () -> Unit = {
-        results?.firstOrNull()?.let { focus.wanted = talkKey(it) }
+        (results as? Load.Ready)?.value?.firstOrNull()?.let { focus.wanted = it.key }
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -103,7 +124,7 @@ fun SearchScreen(loaded: LoadedCongress, model: PlayerViewModel) {
                 ) {
                     if (query.isEmpty()) {
                         Text(
-                            stringResource(R.string.search_hint, loaded.title),
+                            hint,
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -113,20 +134,21 @@ fun SearchScreen(loaded: LoadedCongress, model: PlayerViewModel) {
             },
         )
 
-        val talks = results
-        when {
-            talks == null -> Unit
-            talks.isEmpty() -> Message(stringResource(R.string.search_empty))
-            else -> TalkGrid(
-                talks = talks,
-                history = model.history,
-                focus = focus,
-                onOpen = { model.open(Screen.Details(it.id)) },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(start = OverscanHorizontal - 12.dp),
-                columns = 4,
-            )
+        when (val current = results) {
+            null, Load.Loading -> Unit
+            is Load.Failed -> Message(stringResource(R.string.load_failed, current.reason))
+            is Load.Ready -> if (current.value.isEmpty()) {
+                Message(stringResource(R.string.search_empty))
+            } else {
+                CardGrid(
+                    cards = current.value,
+                    focus = focus,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = OverscanHorizontal - 12.dp),
+                    columns = 4,
+                )
+            }
         }
     }
 }

@@ -35,19 +35,58 @@ import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import org.gpkvt.mediacccplayer.PlayerViewModel
 import org.gpkvt.mediacccplayer.R
-import org.gpkvt.mediacccplayer.WatchHistory
+import org.gpkvt.mediacccplayer.Screen
 import org.gpkvt.mediacccplayer.core.Availability
+import org.gpkvt.mediacccplayer.core.Stream
 import org.gpkvt.mediacccplayer.core.Talk
+
+/** What a card shows, whatever source it comes from. */
+data class CardItem(
+    val key: String,
+    val title: String,
+    val line1: String,
+    val line2: String,
+    /** Shown in place of a missing image. */
+    val placeholder: String = "",
+    val imageUrl: String? = null,
+    val recorded: Boolean = true,
+    val watched: Float? = null,
+    val onOpen: () -> Unit,
+)
 
 fun talkKey(talk: Talk) = "talk:${talk.id}"
 
+fun streamKey(stream: Stream) = "stream:${stream.id}"
+
+fun talkCard(talk: Talk, model: PlayerViewModel) = CardItem(
+    key = talkKey(talk),
+    title = talk.title,
+    line1 = listOfNotNull(talk.time, talk.room).joinToString(" · "),
+    line2 = talk.speakers,
+    placeholder = talk.track.orEmpty(),
+    imageUrl = talk.thumbnailUrl,
+    recorded = talk.availability != Availability.NOT_RELEASED,
+    watched = talk.guid?.let(model.history::fraction),
+    onOpen = { model.open(Screen.Details(talk.id)) },
+)
+
+fun streamCard(stream: Stream, model: PlayerViewModel) = CardItem(
+    key = streamKey(stream),
+    title = stream.title,
+    line1 = listOfNotNull(stream.date?.let(::formatDate), formatTime(stream.durationMs))
+        .joinToString(" · "),
+    line2 = stream.chapters.map { it.title }.distinct().joinToString(),
+    imageUrl = stream.thumbnailUrl,
+    watched = model.history.fraction(stream.id),
+    onOpen = { model.open(Screen.StreamDetails(stream)) },
+)
+
 @Composable
-fun TalkGrid(
-    talks: List<Talk>,
-    history: WatchHistory,
+fun CardGrid(
+    cards: List<CardItem>,
     focus: FocusMemory,
-    onOpen: (Talk) -> Unit,
     modifier: Modifier = Modifier,
     columns: Int = 3,
     state: LazyGridState = rememberLazyGridState(),
@@ -66,26 +105,16 @@ fun TalkGrid(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        items(talks, key = { it.id.toInt() }) { talk ->
-            TalkCard(
-                talk = talk,
-                watched = talk.guid?.let(history::fraction),
-                onClick = { onOpen(talk) },
-                modifier = Modifier.remembersFocus(focus, talkKey(talk)),
-            )
+        items(cards, key = { it.key }) { card ->
+            VideoCard(card, Modifier.remembersFocus(focus, card.key))
         }
     }
 }
 
 @Composable
-private fun TalkCard(
-    talk: Talk,
-    watched: Float?,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
+private fun VideoCard(card: CardItem, modifier: Modifier = Modifier) {
     Card(
-        onClick = onClick,
+        onClick = card.onOpen,
         modifier = modifier.fillMaxWidth(),
         scale = CardDefaults.scale(focusedScale = 1.05f),
     ) {
@@ -96,7 +125,7 @@ private fun TalkCard(
                 .background(MaterialTheme.colorScheme.secondaryContainer),
         ) {
             Text(
-                text = talk.track.orEmpty(),
+                text = card.placeholder,
                 modifier = Modifier.align(Alignment.Center).padding(12.dp),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -104,12 +133,12 @@ private fun TalkCard(
                 overflow = TextOverflow.Ellipsis,
             )
             AsyncImage(
-                model = talk.thumbnailUrl,
+                model = card.imageUrl,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
             )
-            if (talk.availability == Availability.NOT_RELEASED) {
+            if (!card.recorded) {
                 Text(
                     text = stringResource(R.string.not_recorded),
                     modifier = Modifier
@@ -121,27 +150,27 @@ private fun TalkCard(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
-            if (watched != null) {
-                ProgressLine(watched, Modifier.align(Alignment.BottomStart))
+            if (card.watched != null) {
+                ProgressLine(card.watched, Modifier.align(Alignment.BottomStart))
             }
         }
         Column(Modifier.padding(10.dp)) {
             Text(
-                text = talk.title,
+                text = card.title,
                 style = MaterialTheme.typography.titleSmall,
                 minLines = 2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = listOfNotNull(talk.time, talk.room).joinToString(" · "),
+                text = card.line1,
                 modifier = Modifier.padding(top = 4.dp),
                 style = MaterialTheme.typography.labelSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = talk.speakers,
+                text = card.line2,
                 style = MaterialTheme.typography.labelSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

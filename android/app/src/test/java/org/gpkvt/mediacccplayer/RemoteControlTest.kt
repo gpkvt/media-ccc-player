@@ -3,6 +3,7 @@ package org.gpkvt.mediacccplayer
 import android.view.KeyEvent
 import org.gpkvt.mediacccplayer.ui.RemoteAction
 import org.gpkvt.mediacccplayer.ui.RemoteCommand
+import org.gpkvt.mediacccplayer.ui.chapterTarget
 import org.gpkvt.mediacccplayer.ui.remoteCommand
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -32,5 +33,16 @@ class RemoteControlTest {
     fun leavesBackAndReleasedKeysToTheSystem() {
         assertNull(down(KeyEvent.KEYCODE_BACK))
         assertNull(remoteCommand(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER)))
+    }
+
+    @Test
+    fun chapterKeysFindTheirTarget() {
+        val starts = listOf(0L, 60_000L, 120_000L)
+        assertEquals(60_000L, chapterTarget(starts, 10_000, forward = true))
+        assertNull(chapterTarget(starts, 130_000, forward = true))
+        assertEquals(60_000L, chapterTarget(starts, 90_000, forward = false))
+        assertEquals(0L, chapterTarget(starts, 62_000, forward = false))
+        assertEquals(0L, chapterTarget(starts, 2_000, forward = false))
+        assertNull(chapterTarget(emptyList(), 2_000, forward = false))
     }
 }

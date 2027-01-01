@@ -78,6 +78,7 @@ dependencies {
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.lifecycle.viewmodel)
     implementation(libs.media3.exoplayer)
+    implementation(libs.media3.exoplayer.hls)
     implementation(libs.media3.session)
     implementation(libs.media3.ui)
     implementation(libs.coil.compose)
@@ -105,6 +106,8 @@ abstract class CargoBuild @Inject constructor(private val exec: ExecOperations) 
         val host = if (System.getProperty("os.name").startsWith("Mac")) "darwin" else "linux"
         val bin = ndk.get().dir("toolchains/llvm/prebuilt/$host-x86_64/bin").asFile
 
+        // Libraries of ABIs that are no longer built would be outdated.
+        libraries.get().asFile.deleteRecursively()
         targets.get().forEach { (abi, target) ->
             val clang = target.replace("armv7-", "armv7a-") + minSdk.get() + "-clang"
             val variable = target.replace('-', '_')

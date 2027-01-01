@@ -12,10 +12,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.gpkvt.mediacccplayer.core.Chapter
 import org.gpkvt.mediacccplayer.core.Congress
 import org.gpkvt.mediacccplayer.core.Day
 import org.gpkvt.mediacccplayer.core.ProgrammeInterface
 import org.gpkvt.mediacccplayer.core.Recording
+import org.gpkvt.mediacccplayer.core.Stream
 
 sealed interface Load<out T> {
     data object Loading : Load<Nothing>
@@ -38,7 +40,10 @@ class LoadedCongress(
 sealed interface Screen {
     data object Home : Screen
 
+    /** Searches the selected source. */
     data object Search : Screen
+
+    data class StreamDetails(val stream: Stream) : Screen
 
     data class Details(val talkId: UInt) : Screen
 
@@ -50,10 +55,12 @@ sealed interface Screen {
         val recordings: List<Recording>,
         val version: Int,
         val startMs: Long,
+        val chapters: List<Chapter> = emptyList(),
     ) : Screen
 }
 
 private const val ONLY_RECORDED = "only_recorded"
+private const val GRONKH_SELECTED = "gronkh_selected"
 
 class PlayerViewModel(private val player: PlayerApplication) : ViewModel() {
     private val backend = player.backend
@@ -63,6 +70,14 @@ class PlayerViewModel(private val player: PlayerApplication) : ViewModel() {
         private set
     var selectedCongress: Congress? by mutableStateOf(null)
         private set
+
+    /** gronkh.tv is selected instead of a congress. The choice is remembered. */
+    var gronkhSelected: Boolean by mutableStateOf(
+        player.settings.getBoolean(GRONKH_SELECTED, false),
+    )
+        private set
+    val streams = StreamArchive(viewModelScope, backend)
+
     var loaded: Load<LoadedCongress> by mutableStateOf(Load.Loading)
         private set
 
@@ -80,18 +95,26 @@ class PlayerViewModel(private val player: PlayerApplication) : ViewModel() {
 
     init {
         loadCongresses()
+        if (gronkhSelected) selectGronkh()
     }
 
     fun loadCongresses() {
         congresses = Load.Loading
         viewModelScope.launch {
             congresses = load { backend.congresses() }
-            (congresses as? Load.Ready)?.value?.firstOrNull()?.let(::selectCongress)
+            val newest = (congresses as? Load.Ready)?.value?.firstOrNull()
+            if (newest != null && !gronkhSelected) selectCongress(newest)
         }
     }
 
     /** Replaces a selection that is still loading, so its result is never shown. */
     fun selectCongress(congress: Congress) {
+        val current = (loaded as? Load.Ready)?.value
+        if (current?.congress == congress) {
+            selectGronkh(false)
+            return
+        }
+        selectGronkh(false)
         congressJob?.cancel()
         selectedCongress = congress
         loaded = Load.Loading
@@ -109,6 +132,19 @@ class PlayerViewModel(private val player: PlayerApplication) : ViewModel() {
             }
         }
     }
+
+    fun selectGronkh() {
+        selectGronkh(true)
+        if (streams.streams.isEmpty()) streams.loadMore()
+    }
+
+    private fun selectGronkh(selected: Boolean) {
+        gronkhSelected = selected
+        player.settings.edit { putBoolean(GRONKH_SELECTED, selected) }
+    }
+
+    suspend fun searchStreams(query: String): Load<List<Stream>> =
+        load { backend.streams(query, 1).streams }
 
     fun toggleOnlyRecorded() {
         onlyRecorded = !onlyRecorded

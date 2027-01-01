@@ -6,6 +6,7 @@ import org.gpkvt.mediacccplayer.core.Congress
 import org.gpkvt.mediacccplayer.core.fetchCongresses
 import org.gpkvt.mediacccplayer.core.fetchProgramme
 import org.gpkvt.mediacccplayer.core.fetchRecordings
+import org.gpkvt.mediacccplayer.core.fetchStreams
 import org.gpkvt.mediacccplayer.core.resumePosition as coreResumePosition
 
 /** Holds what outlives a screen. Tests replace [backend]. */
@@ -25,6 +26,8 @@ private object CoreBackend : Backend {
     override fun programme(congress: Congress) = fetchProgramme(congress)
 
     override fun recordings(guid: String) = fetchRecordings(guid)
+
+    override fun streams(query: String, page: Int) = fetchStreams(query, page.toUInt())
 
     override fun resumePosition(positionMs: Long, durationMs: Long) =
         coreResumePosition(positionMs.toULong(), durationMs.toULong())?.toLong()

@@ -8,6 +8,9 @@ import org.gpkvt.mediacccplayer.core.Recording
 
 private const val MAX_BLOCK = 420
 
+/** The type of an adaptive stream, whose player picks the quality itself. */
+const val HLS = "application/x-mpegURL"
+
 /**
  * Splits a text into blocks that are small enough to step through.
  *

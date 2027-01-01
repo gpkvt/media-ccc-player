@@ -5,6 +5,9 @@ import android.view.KeyEvent
 sealed interface RemoteAction {
     data class Seek(val byMs: Long) : RemoteAction
 
+    /** To the next chapter, or back to the start of the current or previous one. */
+    data class Chapter(val forward: Boolean) : RemoteAction
+
     data object Toggle : RemoteAction
 
     data object Play : RemoteAction
@@ -17,6 +20,15 @@ sealed interface RemoteAction {
 
     data object ShowProgress : RemoteAction
 }
+
+/** Where a chapter key leads, or null if there is no further chapter. */
+fun chapterTarget(chapterStarts: List<Long>, positionMs: Long, forward: Boolean): Long? =
+    if (forward) {
+        chapterStarts.firstOrNull { it > positionMs }
+    } else {
+        // Shortly after the start of a chapter, Previous means the one before.
+        chapterStarts.lastOrNull { it < positionMs - 5_000 } ?: chapterStarts.firstOrNull()
+    }
 
 /** A key press during playback. Dedicated media keys also work in menus. */
 data class RemoteCommand(val action: RemoteAction, val mediaKey: Boolean = false)
@@ -54,6 +66,12 @@ fun remoteCommand(event: KeyEvent): RemoteCommand? {
         KeyEvent.KEYCODE_MEDIA_PLAY -> RemoteCommand(RemoteAction.Play, true)
         KeyEvent.KEYCODE_MEDIA_PAUSE -> RemoteCommand(RemoteAction.Pause, true)
         KeyEvent.KEYCODE_MEDIA_STOP -> RemoteCommand(RemoteAction.Stop, true)
+        KeyEvent.KEYCODE_MEDIA_NEXT,
+        KeyEvent.KEYCODE_CHANNEL_UP,
+        -> RemoteCommand(RemoteAction.Chapter(forward = true), true)
+        KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+        KeyEvent.KEYCODE_CHANNEL_DOWN,
+        -> RemoteCommand(RemoteAction.Chapter(forward = false), true)
         KeyEvent.KEYCODE_DPAD_DOWN -> RemoteCommand(RemoteAction.Options)
         KeyEvent.KEYCODE_MENU,
         KeyEvent.KEYCODE_SETTINGS,

@@ -19,7 +19,6 @@ import androidx.tv.material3.Text
 import org.gpkvt.mediacccplayer.LoadedCongress
 import org.gpkvt.mediacccplayer.PlayerViewModel
 import org.gpkvt.mediacccplayer.R
-import org.gpkvt.mediacccplayer.Screen
 
 @Composable
 fun SpeakerScreen(loaded: LoadedCongress, guid: String, model: PlayerViewModel) {
@@ -52,13 +51,7 @@ fun SpeakerScreen(loaded: LoadedCongress, guid: String, model: PlayerViewModel) 
                 modifier = Modifier.padding(start = 12.dp, top = OverscanVertical),
                 style = MaterialTheme.typography.titleMedium,
             )
-            TalkGrid(
-                talks = profile.talks,
-                history = model.history,
-                focus = focus,
-                onOpen = { model.open(Screen.Details(it.id)) },
-                columns = 2,
-            )
+            CardGrid(profile.talks.map { talkCard(it, model) }, focus, columns = 2)
         }
     }
 }

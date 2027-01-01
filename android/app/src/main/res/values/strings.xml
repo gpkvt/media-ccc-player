@@ -10,6 +10,10 @@
     <string name="recordings_only">No schedule available, showing recordings only</string>
     <string name="recordings_unavailable">Recordings could not be loaded</string>
 
+    <string name="gronkh" translatable="false">Gronkh.tv</string>
+    <string name="chapters">Chapters</string>
+    <string name="search_streams_hint">Streams and games on Gronkh.tv</string>
+
     <string name="search">Search</string>
     <string name="search_hint">Talks, speakers, tracks and rooms in %1$s</string>
     <string name="search_empty">Nothing found</string>
@@ -28,7 +32,7 @@
     <string name="no_recording_available">There is no released recording of this session.</string>
     <string name="talks_and_contributions">Talks and contributions</string>
 
-    <string name="player_hint">◀ ▶ Seek · OK Play or pause · ▼ Audio, speed and version</string>
+    <string name="player_hint">◀ ▶ Seek · OK Play or pause · ▼ Options</string>
     <string name="player_paused">Paused</string>
     <string name="playback_failed">Playback failed: %1$s</string>
     <string name="playback_failed_hint">Press OK to try again, or ▼ to choose another version.</string>

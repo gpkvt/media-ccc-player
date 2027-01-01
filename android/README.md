@@ -5,21 +5,29 @@ remote. Archive, Fahrplan and recording logic come from `player-core`, through
 the UniFFI bindings in `crates/player-ffi`. Only UI, playback (Media3) and
 storage of the watch progress are Kotlin.
 
+The sidebar lists the two sources:
+
+- **media.ccc.de**: one entry per congress, with its Fahrplan.
+- **Gronkh.tv**: all streams, newest first, with their chapters. The site has no
+  documented API, so the app uses the one of its web player. It may change
+  without notice.
+
 ## Remote control
 
 | Where | Key | Action |
 | --- | --- | --- |
 | Lists | Arrows, OK | Move, open |
-| Talk list | Back | Go up to the day selection; press again to leave |
+| Talk list, streams | Back | Go back up; press again to leave |
 | Search | Down | Go from the input to the results |
 | Playback | OK, Play/Pause | Play or pause |
 | Playback | Left, Right, Rewind, Fast forward | Seek 10 seconds; hold to go faster |
-| Playback | Down, Menu | Choose audio language, speed and version |
+| Playback | Next, Previous, Channel up, Channel down | Change the chapter of a stream |
+| Playback | Down, Menu | Choose chapter, audio language, speed and version |
 | Playback | Up | Show the progress |
 | Playback | Back | Hide the progress, then stop |
 
-Playback starts only from a talk's Play button. Watch progress stays on the
-device, belongs to the talk's GUID and is shared by all its versions.
+Playback starts only from a Play button or a chapter. Watch progress stays on
+the device. That of a talk belongs to its GUID and is shared by all its versions.
 
 ## Build
 
@@ -63,4 +71,5 @@ root:
 
 ```sh
 cargo run -p player-ffi --example check_programme -- 39c3
+cargo run -p player-ffi --example check_streams
 ```

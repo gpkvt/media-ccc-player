@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -33,7 +34,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -60,6 +65,7 @@ import kotlinx.coroutines.delay
 import org.gpkvt.mediacccplayer.R
 import org.gpkvt.mediacccplayer.Screen
 import org.gpkvt.mediacccplayer.WatchHistory
+import org.gpkvt.mediacccplayer.core.Chapter
 
 private const val OVERLAY_MS = 4_000L
 private const val SEEK_DELAY_MS = 500L
@@ -125,6 +131,8 @@ private fun mediaItem(playback: Screen.Playback, version: Int): MediaItem {
     val recording = playback.recordings[version]
     return MediaItem.Builder()
         .setUri(recording.url)
+        // The address of a playlist does not always reveal its type.
+        .setMimeType(recording.mimeType.takeIf { it == HLS })
         .setMediaMetadata(MediaMetadata.Builder().setTitle(playback.title).build())
         .build()
 }
@@ -219,6 +227,11 @@ private fun PlayerControls(
             .background(Color.Black)
             .focusRequester(root)
             .onKeyEvent { event ->
+                // Compose would only move the focus from the options to the player.
+                if (options && event.key == Key.Back) {
+                    if (event.type == KeyEventType.KeyDown) options = false
+                    return@onKeyEvent true
+                }
                 val command = remoteCommand(event.nativeKeyEvent)
                     ?: return@onKeyEvent false
                 // The arrows and OK belong to the open options.
@@ -230,6 +243,11 @@ private fun PlayerControls(
                         seekTarget = ((seekTarget ?: player.currentPosition) + action.byMs)
                             .coerceIn(0, player.duration)
                     }
+                    is RemoteAction.Chapter -> chapterTarget(
+                        chapterStarts = playback.chapters.map { it.startMs },
+                        positionMs = seekTarget ?: player.currentPosition,
+                        forward = action.forward,
+                    )?.let { seekTarget = it }
                     RemoteAction.Toggle -> when {
                         error != null -> player.prepare()
                         player.playWhenReady -> player.pause()
@@ -262,6 +280,10 @@ private fun PlayerControls(
         if (overlay && !options) {
             ProgressOverlay(
                 title = playback.title,
+                chapter = playback.chapters
+                    .takeIf { it.size > 1 }
+                    ?.lastOrNull { it.startMs <= (seekTarget ?: position) }
+                    ?.title,
                 positionMs = seekTarget ?: position,
                 durationMs = player.duration.takeIf { it != C.TIME_UNSET } ?: 0,
                 paused = !playing,
@@ -271,6 +293,13 @@ private fun PlayerControls(
         }
         if (options) {
             OptionsPanel(
+                chapters = playback.chapters.takeIf { it.size > 1 }.orEmpty(),
+                positionMs = position,
+                onChapter = {
+                    player.seekTo(it.startMs)
+                    position = it.startMs
+                    options = false
+                },
                 audio = audioChoices(tracks),
                 speed = speed,
                 versions = playback.recordings.map { it.label(stringResource(R.string.audio_only)) },
@@ -299,6 +328,7 @@ private fun PlayerControls(
 @Composable
 private fun ProgressOverlay(
     title: String,
+    chapter: String?,
     positionMs: Long,
     durationMs: Long,
     paused: Boolean,
@@ -327,6 +357,7 @@ private fun ProgressOverlay(
             Text(
                 listOfNotNull(
                     "${formatTime(positionMs)} / ${formatTime(durationMs)}",
+                    chapter,
                     if (paused) stringResource(R.string.player_paused) else null,
                 ).joinToString("  ·  "),
                 modifier = Modifier.testTag("position"),
@@ -363,6 +394,9 @@ private fun audioChoices(tracks: Tracks): List<AudioChoice> = tracks.groups
 
 @Composable
 private fun OptionsPanel(
+    chapters: List<Chapter>,
+    positionMs: Long,
+    onChapter: (Chapter) -> Unit,
     audio: List<AudioChoice>,
     speed: Float,
     versions: List<String>,
@@ -373,16 +407,23 @@ private fun OptionsPanel(
     modifier: Modifier = Modifier,
 ) {
     val showAudio = audio.size > 1
+    val chapter = remember { chapters.indexOfLast { it.startMs <= positionMs }.coerceAtLeast(0) }
     val focus = rememberFocusMemory(
-        if (showAudio) "audio:${audio.indexOfFirst { it.selected }.coerceAtLeast(0)}"
-        else "speed:${SPEEDS.indexOf(speed).coerceAtLeast(0)}",
+        when {
+            chapters.isNotEmpty() -> "chapter:$chapter"
+            showAudio -> "audio:${audio.indexOfFirst { it.selected }.coerceAtLeast(0)}"
+            else -> "speed:${SPEEDS.indexOf(speed).coerceAtLeast(0)}"
+        },
     )
+    // The focused chapter must be in view to receive the focus.
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = chapter)
     LazyColumn(
         modifier = modifier
             .width(400.dp)
             .fillMaxHeight()
             .background(Color(0xF20E1116))
             .testTag("options"),
+        state = list,
         contentPadding = PaddingValues(
             start = 16.dp,
             top = OverscanVertical,
@@ -390,6 +431,17 @@ private fun OptionsPanel(
             bottom = OverscanVertical,
         ),
     ) {
+        if (chapters.isNotEmpty()) {
+            item { OptionHeading(stringResource(R.string.chapters)) }
+            itemsIndexed(chapters) { index, item ->
+                Option(
+                    text = "${formatTime(item.startMs)}  ${item.title}",
+                    selected = index == chapter,
+                    onClick = { onChapter(item) },
+                    modifier = Modifier.remembersFocus(focus, "chapter:$index"),
+                )
+            }
+        }
         if (showAudio) {
             item { OptionHeading(stringResource(R.string.audio_track)) }
             itemsIndexed(audio) { index, choice ->
@@ -411,14 +463,16 @@ private fun OptionsPanel(
                 modifier = Modifier.remembersFocus(focus, "speed:$index"),
             )
         }
-        item { OptionHeading(stringResource(R.string.recording_version)) }
-        itemsIndexed(versions) { index, label ->
-            Option(
-                text = label,
-                selected = index == version,
-                onClick = { onVersion(index) },
-                modifier = Modifier.remembersFocus(focus, "version:$index"),
-            )
+        if (versions.size > 1) {
+            item { OptionHeading(stringResource(R.string.recording_version)) }
+            itemsIndexed(versions) { index, label ->
+                Option(
+                    text = label,
+                    selected = index == version,
+                    onClick = { onVersion(index) },
+                    modifier = Modifier.remembersFocus(focus, "version:$index"),
+                )
+            }
         }
     }
 }

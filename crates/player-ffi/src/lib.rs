@@ -3,6 +3,7 @@
 //! This crate only translates `player-core` into flat records that a UI can
 //! show. All functions that fetch data block, so call them off the main thread.
 
+use player_core::gronkh::GronkhClient;
 use player_core::{
     ConferenceSummary, Fahrplan, FahrplanEvent, LocalizedText, MediaCatalogue, MediaClient,
     MediaConference, MediaEvent, MediaRecording, MediaRecordingKind, ScheduleMediaCatalogue,
@@ -106,6 +107,32 @@ pub struct Recording {
     pub height: Option<u32>,
 }
 
+/// A stream from gronkh.tv.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct Stream {
+    pub id: String,
+    pub title: String,
+    pub episode: Option<String>,
+    /// ISO date.
+    pub date: Option<String>,
+    pub duration_ms: i64,
+    pub thumbnail_url: Option<String>,
+    pub playlist_url: String,
+    pub chapters: Vec<Chapter>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct Chapter {
+    pub title: String,
+    pub start_ms: i64,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct StreamPage {
+    pub streams: Vec<Stream>,
+    pub has_more: bool,
+}
+
 /// Fetches the congress archive, newest first.
 #[uniffi::export]
 pub fn fetch_congresses() -> Result<Vec<Congress>, PlayerError> {
@@ -150,6 +177,20 @@ pub fn fetch_recordings(guid: String) -> Result<Vec<Recording>, PlayerError> {
         .map_err(PlayerError::load)?;
 
     Ok(recordings(&event))
+}
+
+/// Fetches one page of gronkh.tv streams, counted from 1. An empty query lists
+/// all streams, newest first.
+#[uniffi::export]
+pub fn fetch_streams(query: &str, page: u32) -> Result<StreamPage, PlayerError> {
+    let page = GronkhClient::new()
+        .fetch_streams(query, page)
+        .map_err(PlayerError::load)?;
+
+    Ok(StreamPage {
+        streams: page.streams.into_iter().map(stream).collect(),
+        has_more: page.has_more,
+    })
 }
 
 /// Returns where to resume a talk, or nothing to start from the beginning.
@@ -379,6 +420,30 @@ fn congress(conference: &ConferenceSummary) -> Congress {
         year: conference.year(),
         schedule_urls: conference.schedule_url_candidates(),
     }
+}
+
+fn stream(stream: player_core::gronkh::Stream) -> Stream {
+    Stream {
+        id: stream.id,
+        title: stream.title,
+        episode: stream.episode,
+        date: stream.date.map(|date| date.date_naive().to_string()),
+        duration_ms: milliseconds(stream.duration_seconds),
+        thumbnail_url: text(stream.thumbnail_url.as_deref()),
+        playlist_url: stream.playlist_url,
+        chapters: stream
+            .chapters
+            .into_iter()
+            .map(|chapter| Chapter {
+                title: chapter.title,
+                start_ms: milliseconds(chapter.start_seconds),
+            })
+            .collect(),
+    }
+}
+
+fn milliseconds(seconds: u64) -> i64 {
+    i64::try_from(seconds).unwrap_or(0).saturating_mul(1000)
 }
 
 fn recordings(event: &MediaEvent) -> Vec<Recording> {

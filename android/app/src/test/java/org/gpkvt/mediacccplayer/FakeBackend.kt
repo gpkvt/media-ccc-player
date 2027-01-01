@@ -1,12 +1,15 @@
 package org.gpkvt.mediacccplayer
 
 import org.gpkvt.mediacccplayer.core.Availability
+import org.gpkvt.mediacccplayer.core.Chapter
 import org.gpkvt.mediacccplayer.core.Congress
 import org.gpkvt.mediacccplayer.core.Day
 import org.gpkvt.mediacccplayer.core.ProgrammeInterface
 import org.gpkvt.mediacccplayer.core.Recording
 import org.gpkvt.mediacccplayer.core.Speaker
 import org.gpkvt.mediacccplayer.core.SpeakerProfile
+import org.gpkvt.mediacccplayer.core.Stream
+import org.gpkvt.mediacccplayer.core.StreamPage
 import org.gpkvt.mediacccplayer.core.Talk
 import org.gpkvt.mediacccplayer.core.TalkDetails
 
@@ -31,6 +34,24 @@ class FakeBackend : Backend {
             Recording("https://example.invalid/a.mp4", "video/mp4", false, listOf("deu", "eng"), 1920u, 1080u),
             Recording("https://example.invalid/a.mp3", "audio/mpeg", true, listOf("deu"), null, null),
         )
+    }
+
+    /** Two pages of fifteen streams. A query finds the stream with that title. */
+    override fun streams(query: String, page: Int) = loading {
+        val all = List(30) { index ->
+            Stream(
+                id = "stream-$index",
+                title = "Stream $index",
+                episode = "${100 - index}",
+                date = "2026-12-20",
+                durationMs = 36_000_000,
+                thumbnailUrl = null,
+                playlistUrl = "https://example.invalid/playlist",
+                chapters = listOf(Chapter("Just Chatting", 0), Chapter("Some Game", 9_153_000)),
+            )
+        }
+        val found = all.filter { it.title.contains(query) }
+        StreamPage(found.drop((page - 1) * 15).take(15), hasMore = found.size > page * 15)
     }
 
     override fun resumePosition(positionMs: Long, durationMs: Long) =

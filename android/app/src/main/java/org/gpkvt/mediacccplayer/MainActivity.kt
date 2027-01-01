@@ -16,8 +16,10 @@ import org.gpkvt.mediacccplayer.ui.DetailsScreen
 import org.gpkvt.mediacccplayer.ui.HomeScreen
 import org.gpkvt.mediacccplayer.ui.PlaybackScreen
 import org.gpkvt.mediacccplayer.ui.PlayerTheme
-import org.gpkvt.mediacccplayer.ui.SearchScreen
 import org.gpkvt.mediacccplayer.ui.SpeakerScreen
+import org.gpkvt.mediacccplayer.ui.StreamScreen
+import org.gpkvt.mediacccplayer.ui.StreamSearch
+import org.gpkvt.mediacccplayer.ui.TalkSearch
 
 class MainActivity : ComponentActivity() {
     private val model: PlayerViewModel by viewModels {
@@ -55,8 +57,10 @@ private fun PlayerApp(model: PlayerViewModel) {
                 history = model.history,
                 onClose = model::back,
             )
+            screen is Screen.StreamDetails -> StreamScreen(screen.stream, model)
+            screen is Screen.Search && model.gronkhSelected -> StreamSearch(model)
             congress == null || screen is Screen.Home -> HomeScreen(model)
-            screen is Screen.Search -> SearchScreen(congress, model)
+            screen is Screen.Search -> TalkSearch(congress, model)
             screen is Screen.Details -> DetailsScreen(congress, screen.talkId, model)
             screen is Screen.SpeakerProfile -> SpeakerScreen(congress, screen.guid, model)
         }
