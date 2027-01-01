@@ -341,6 +341,8 @@ pub enum FahrplanError {
     Request(#[from] reqwest::Error),
     #[error("invalid schedule data: {0}")]
     Parse(#[from] serde_json::Error),
+    #[error("no schedule URL candidates were provided")]
+    NoScheduleUrls,
 }
 
 impl Fahrplan {
@@ -354,6 +356,19 @@ impl Fahrplan {
     pub fn fetch(url: &str) -> Result<Self, FahrplanError> {
         let response = reqwest::blocking::get(url)?.error_for_status()?;
         Self::from_json(&response.text()?)
+    }
+
+    pub fn fetch_any(urls: &[String]) -> Result<Self, FahrplanError> {
+        let mut last_error = None;
+
+        for url in urls {
+            match Self::fetch(url) {
+                Ok(fahrplan) => return Ok(fahrplan),
+                Err(error) => last_error = Some(error),
+            }
+        }
+
+        Err(last_error.unwrap_or(FahrplanError::NoScheduleUrls))
     }
 
     pub fn fetch_default() -> Result<Self, FahrplanError> {
