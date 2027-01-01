@@ -510,12 +510,18 @@ fn show_event_window(
 
     let mut details = Vec::new();
 
+    details.push(fahrplan.schedule.conference.title.clone());
+
     if let Some(start) = &event.start {
         details.push(start.format("%d.%m.%Y · %H:%M").to_string());
     }
 
     if let Some(end) = &event.end {
         details.push(format!("until {}", end.format("%H:%M")));
+    }
+
+    if let Some(languages) = event.languages.as_ref().filter(|languages| !languages.is_empty()) {
+        details.push(format!("Languages: {}", languages.join(", ")));
     }
 
     if let Some(track) = fahrplan.track_name_for_event(event) {
@@ -534,10 +540,12 @@ fn show_event_window(
         content.append(&label);
     }
 
-    let speakers_heading = gtk::Label::new(Some("Speakers"));
-    speakers_heading.set_xalign(0.0);
-    speakers_heading.add_css_class("title-3");
-    content.append(&speakers_heading);
+    if !event.participants.is_empty() {
+        let speakers_heading = gtk::Label::new(Some("Speakers"));
+        speakers_heading.set_xalign(0.0);
+        speakers_heading.add_css_class("title-3");
+        content.append(&speakers_heading);
+    }
 
     let speakers = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     speakers.set_homogeneous(false);
