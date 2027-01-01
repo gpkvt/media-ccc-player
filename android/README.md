@@ -54,6 +54,10 @@ adb connect <address of the TV>
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
+In an emulator, use a 64-bit TV image, such as
+`system-images;android-36;android-tv;x86_64`. Most older TV images are 32-bit
+x86, for which the app has no library.
+
 ## Release
 
 `./gradlew :app:assembleRelease` creates an unsigned APK. Sign it with
