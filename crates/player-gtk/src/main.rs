@@ -520,7 +520,11 @@ fn show_event_window(
         details.push(format!("until {}", end.format("%H:%M")));
     }
 
-    if let Some(languages) = event.languages.as_ref().filter(|languages| !languages.is_empty()) {
+    if let Some(languages) = event
+        .languages
+        .as_ref()
+        .filter(|languages| !languages.is_empty())
+    {
         details.push(format!("Languages: {}", languages.join(", ")));
     }
 
