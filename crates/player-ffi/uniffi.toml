@@ -1,0 +1,4 @@
+[bindings.kotlin]
+package_name = "org.gpkvt.mediacccplayer.core"
+android = true
+generate_immutable_records = true

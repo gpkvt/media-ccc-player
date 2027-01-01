@@ -18,3 +18,9 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 ```
+
+For changes to `android/` or `crates/player-ffi`, which need the Android SDK:
+
+```sh
+cd android && ./gradlew :app:testDebugUnitTest :app:lintDebug
+```

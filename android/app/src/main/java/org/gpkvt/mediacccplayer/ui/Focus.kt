@@ -1,0 +1,56 @@
+package org.gpkvt.mediacccplayer.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+
+/**
+ * Remembers which item of a screen has the focus and gives it back on return.
+ *
+ * A remote needs exactly one focused item at any time. Without this, leaving a
+ * screen would lose the user's place in long lists.
+ */
+@Stable
+class FocusMemory(initial: String?) {
+    /** The item that last had the focus. */
+    var last: String? = initial
+        internal set
+
+    /** The item that takes the focus as soon as it is on screen. */
+    var wanted: String? by mutableStateOf(initial)
+}
+
+@Composable
+fun rememberFocusMemory(initial: String? = null): FocusMemory = rememberSaveable(
+    saver = Saver(save = { it.last.orEmpty() }, restore = { FocusMemory(it.ifEmpty { null }) }),
+) { FocusMemory(initial) }
+
+/** Registers an item under a [key] that is unique on its screen. */
+@Composable
+fun Modifier.remembersFocus(memory: FocusMemory, key: String): Modifier {
+    val requester = remember { FocusRequester() }
+    val wanted = memory.wanted == key
+    LaunchedEffect(wanted) {
+        if (wanted) {
+            // An item of a lazy list may still need a frame until it can be focused.
+            while (!requester.requestFocus(FocusDirection.Enter)) withFrameNanos {}
+            // Something else may be wanted by now.
+            if (memory.wanted == key) memory.wanted = null
+        }
+    }
+    return this
+        .focusRequester(requester)
+        .onFocusChanged { if (it.hasFocus) memory.last = key }
+}

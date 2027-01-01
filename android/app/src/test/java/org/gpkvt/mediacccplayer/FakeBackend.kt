@@ -1,0 +1,83 @@
+package org.gpkvt.mediacccplayer
+
+import org.gpkvt.mediacccplayer.core.Availability
+import org.gpkvt.mediacccplayer.core.Congress
+import org.gpkvt.mediacccplayer.core.Day
+import org.gpkvt.mediacccplayer.core.ProgrammeInterface
+import org.gpkvt.mediacccplayer.core.Recording
+import org.gpkvt.mediacccplayer.core.Speaker
+import org.gpkvt.mediacccplayer.core.SpeakerProfile
+import org.gpkvt.mediacccplayer.core.Talk
+import org.gpkvt.mediacccplayer.core.TalkDetails
+
+class FakeApplication : PlayerApplication() {
+    override val backend = FakeBackend()
+}
+
+/** Two congresses with two days of twelve talks. Every third talk has no recording. */
+class FakeBackend : Backend {
+    @Volatile var failing = false
+
+    override fun congresses() = loading {
+        listOf("40c3" to 2026, "39c3" to 2025).map { (acronym, year) ->
+            Congress(acronym, acronym.uppercase(), year, emptyList())
+        }
+    }
+
+    override fun programme(congress: Congress) = loading { FakeProgramme(congress.title) }
+
+    override fun recordings(guid: String) = loading {
+        listOf(
+            Recording("https://example.invalid/a.mp4", "video/mp4", false, listOf("deu", "eng"), 1920u, 1080u),
+            Recording("https://example.invalid/a.mp3", "audio/mpeg", true, listOf("deu"), null, null),
+        )
+    }
+
+    override fun resumePosition(positionMs: Long, durationMs: Long) =
+        positionMs.takeIf { it in 30_000..(durationMs - 30_000) }
+
+    private fun <T> loading(block: () -> T): T =
+        if (failing) throw IllegalStateException("offline") else block()
+}
+
+class FakeProgramme(private val name: String) : ProgrammeInterface {
+    private val talks = List(24) { index ->
+        Talk(
+            id = index.toUInt(),
+            guid = "guid-$index",
+            title = "Talk $index",
+            subtitle = null,
+            time = "%02d:00–%02d:45".format(10 + index % 12, 10 + index % 12),
+            room = "Saal ${index % 3 + 1}",
+            track = "Security",
+            speakers = "Ada",
+            thumbnailUrl = null,
+            availability = if (index % 3 == 2) Availability.NOT_RELEASED else Availability.RELEASED,
+        )
+    }
+
+    override fun title() = name
+
+    override fun recordingsOnly() = false
+
+    override fun recordingsUnavailable() = false
+
+    override fun days() = listOf(
+        Day(1u, "2026-12-27", talks.take(12)),
+        Day(2u, "2026-12-28", talks.drop(12)),
+    )
+
+    override fun search(query: String) = talks.filter { it.title.endsWith(query) }
+
+    override fun details(id: UInt, language: String) = TalkDetails(
+        talk = talks[id.toInt()],
+        date = "2026-12-27",
+        languages = listOf("deu"),
+        speakers = listOf(Speaker("ada", "Ada"), Speaker(null, "Bob")),
+        abstractText = "About this talk.",
+        description = List(8) { "Paragraph $it. ".repeat(20) }.joinToString("\n\n"),
+        posterUrl = null,
+    )
+
+    override fun speaker(guid: String) = SpeakerProfile("Ada", "Ada writes programs.", talks.take(5))
+}

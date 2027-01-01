@@ -102,7 +102,7 @@ This file is the implementation roadmap for the media.ccc.de player. Items are o
   - **Why:** Linux and Android must present the same data and make the same playback decisions without duplicating business logic.
 
 - [ ] **Build the Android frontend on the shared core.**
-  - Choose and document the Android UI/runtime integration after confirming it can consume the Rust core cleanly.
+  - Done for Android TV in `android/`: Compose for TV and Media3 on `player-core`, through UniFFI bindings in `crates/player-ffi`. A touch layout for phones and tablets is open.
   - Implement archive selection, Fahrplan, talk details, speaker profiles, search, playback, and history using the same core models.
   - Verify Android lifecycle handling, network cancellation, media playback integration, and state restoration.
   - **Why:** Android is a project target, but duplicating API and parsing logic would cause the platforms to diverge.

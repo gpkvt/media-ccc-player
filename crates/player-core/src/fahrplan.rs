@@ -46,6 +46,16 @@ pub struct FahrplanDay {
     pub end: DateTime<FixedOffset>,
 }
 
+/// The sessions of one conference day, ordered by start time.
+#[derive(Debug, Clone)]
+pub struct SessionDay<'schedule> {
+    /// Day number from the schedule, if the schedule declares this day.
+    pub index: Option<u32>,
+    /// `None` groups the sessions that have no start time.
+    pub date: Option<NaiveDate>,
+    pub events: Vec<&'schedule FahrplanEvent>,
+}
+
 /// Schedule2 permits either a plain string or a map of language codes to text.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(untagged)]
@@ -499,6 +509,58 @@ impl Fahrplan {
             .collect()
     }
 
+    /// Explains why this schedule cannot stand in for `acronym`, if it cannot.
+    ///
+    /// Schedules that omit their acronym (30C3 and 31C3) are accepted.
+    pub fn problem_for(&self, acronym: &str) -> Option<String> {
+        let actual = &self.schedule.conference.acronym;
+        if !actual.is_empty() && !actual.eq_ignore_ascii_case(acronym) {
+            Some(format!("schedule belongs to {actual}"))
+        } else if self.schedule.events.is_empty() {
+            Some("schedule is empty".to_owned())
+        } else {
+            None
+        }
+    }
+
+    /// Groups every session by conference day, in chronological order.
+    ///
+    /// A session after midnight belongs to the conference day that is still
+    /// running. Sessions outside all declared days are grouped by calendar
+    /// date, and sessions without a start time come last.
+    pub fn sessions_by_day(&self) -> Vec<SessionDay<'_>> {
+        let mut groups: BTreeMap<(bool, Option<NaiveDate>), SessionDay<'_>> = BTreeMap::new();
+
+        for event in &self.schedule.events {
+            let day = event.start.and_then(|start| {
+                self.schedule
+                    .conference
+                    .days
+                    .iter()
+                    .find(|day| day.start <= start && start < day.end)
+            });
+            let date = day
+                .map(|day| day.date)
+                .or_else(|| event.start.map(|start| start.date_naive()));
+
+            let group = groups
+                .entry((date.is_none(), date))
+                .or_insert_with(|| SessionDay {
+                    index: None,
+                    date,
+                    events: Vec::new(),
+                });
+            group.index = group.index.or(day.map(|day| day.index));
+            group.events.push(event);
+        }
+
+        let mut days: Vec<_> = groups.into_values().collect();
+        for day in &mut days {
+            day.events.sort_by_key(|event| event.start);
+        }
+        days
+    }
+
     pub fn room_for_event(&self, event: &FahrplanEvent) -> Option<&RoomInfo> {
         let room = event.room.as_ref()?;
         let guid = room.guid.as_deref()?;
@@ -730,5 +792,67 @@ mod tests {
 
         assert!(schedule.search("").is_empty());
         assert!(schedule.search_people("  ").is_empty());
+    }
+
+    #[test]
+    fn groups_sessions_by_conference_day() {
+        let schedule = Fahrplan::from_json(
+            r#"{"schedule": {
+                "conference": {"acronym": "test", "title": "Test", "days": [
+                    {"index": 1, "date": "2026-12-27",
+                     "start": "2026-12-27T10:00:00+01:00", "end": "2026-12-28T04:00:00+01:00"}
+                ]},
+                "events": [
+                    {"title": "unscheduled"},
+                    {"title": "after midnight", "start": "2026-12-28T00:30:00+01:00"},
+                    {"title": "undeclared day", "start": "2026-12-28T11:00:00+01:00"},
+                    {"title": "opening", "start": "2026-12-27T11:00:00+01:00"}
+                ]
+            }}"#,
+        )
+        .unwrap();
+
+        let days: Vec<_> = schedule
+            .sessions_by_day()
+            .into_iter()
+            .map(|day| {
+                let titles: Vec<_> = day.events.iter().map(|e| e.title.clone()).collect();
+                (day.index, day.date.map(|date| date.to_string()), titles)
+            })
+            .collect();
+
+        assert_eq!(
+            days,
+            [
+                (
+                    Some(1),
+                    Some("2026-12-27".to_owned()),
+                    vec!["opening".to_owned(), "after midnight".to_owned()]
+                ),
+                (
+                    None,
+                    Some("2026-12-28".to_owned()),
+                    vec!["undeclared day".to_owned()]
+                ),
+                (None, None, vec!["unscheduled".to_owned()]),
+            ]
+        );
+    }
+
+    #[test]
+    fn rejects_schedules_of_other_conferences_and_empty_ones() {
+        let schedule = |acronym: &str, events: &str| {
+            Fahrplan::from_json(&format!(
+                r#"{{"schedule": {{"conference": {{"acronym": "{acronym}", "title": "T"}},
+                    "events": [{events}]}}}}"#
+            ))
+            .unwrap()
+        };
+        let talk = r#"{"title": "Talk"}"#;
+
+        assert_eq!(schedule("40C3", talk).problem_for("40c3"), None);
+        assert_eq!(schedule("", talk).problem_for("30c3"), None);
+        assert!(schedule("39c3", talk).problem_for("40c3").is_some());
+        assert!(schedule("40c3", "").problem_for("40c3").is_some());
     }
 }
