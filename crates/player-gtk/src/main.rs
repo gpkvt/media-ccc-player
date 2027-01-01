@@ -585,8 +585,7 @@ fn show_event_window(
         content.append(&label);
     }
 
-    if let Some(text) = event.description.as_ref().and_then(|text| text.get("en"))
-    {
+    if let Some(text) = event.description.as_ref().and_then(|text| text.get("en")) {
         let heading = gtk::Label::new(Some("Description"));
         heading.set_xalign(0.0);
         heading.add_css_class("title-3");
