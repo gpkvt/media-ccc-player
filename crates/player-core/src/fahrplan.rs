@@ -255,7 +255,13 @@ fn parse_legacy_duration(duration: &str) -> Option<i64> {
     let mut parts = duration.split(':');
     let hours = parts.next()?.parse::<i64>().ok()?;
     let minutes = parts.next()?.parse::<i64>().ok()?;
-    let seconds = parts.next().map(str::parse::<i64>).transpose().ok().flatten().unwrap_or(0);
+    let seconds = parts
+        .next()
+        .map(str::parse::<i64>)
+        .transpose()
+        .ok()
+        .flatten()
+        .unwrap_or(0);
     if parts.next().is_some() || minutes >= 60 || seconds >= 60 {
         return None;
     }
