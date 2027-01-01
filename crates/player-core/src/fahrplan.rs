@@ -647,8 +647,14 @@ mod tests {
         );
         assert!(event.has_recording_opt_out());
         assert_eq!(event.participants[0].guid.as_deref(), Some("speaker-guid"));
-        assert_eq!(schedule.schedule.persons[0].biography.as_deref(), Some("Legacy biography"));
-        assert_eq!(schedule.schedule.persons[0].url.as_deref(), Some("https://example.com/speaker"));
+        assert_eq!(
+            schedule.schedule.persons[0].biography.as_deref(),
+            Some("Legacy biography")
+        );
+        assert_eq!(
+            schedule.schedule.persons[0].url.as_deref(),
+            Some("https://example.com/speaker")
+        );
     }
 
     #[test]
