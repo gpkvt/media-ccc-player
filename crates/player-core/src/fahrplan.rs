@@ -118,6 +118,16 @@ fn normalize_legacy_schedule(mut value: serde_json::Value) -> Option<serde_json:
     }
 
     let conference = schedule.get_mut("conference")?.as_object_mut()?;
+    let conference_rooms = conference
+        .get("rooms")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let conference_tracks = conference
+        .get("tracks")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     let days = conference.get_mut("days")?.as_array_mut()?;
     let mut events = Vec::new();
     let mut persons = Vec::new();
@@ -134,10 +144,29 @@ fn normalize_legacy_schedule(mut value: serde_json::Value) -> Option<serde_json:
             let room_events = room_events.as_array_mut()?;
             for event in room_events.iter_mut() {
                 let event_object = event.as_object_mut()?;
-                event_object.insert("room".to_owned(), json!({"name": room_name}));
+                let mut room = json!({"name": room_name});
+                if let Some(room_info) = conference_rooms.iter().find(|room| {
+                    room.get("name").and_then(Value::as_str) == Some(room_name.as_str())
+                }) {
+                    for key in ["guid", "slug"] {
+                        if let Some(value) = room_info.get(key) {
+                            room[key] = value.clone();
+                        }
+                    }
+                }
+                event_object.insert("room".to_owned(), room);
 
                 if let Some(track) = event_object.get("track").and_then(Value::as_str) {
-                    event_object.insert("track".to_owned(), json!({"slug": track}));
+                    let slug = conference_tracks
+                        .iter()
+                        .find(|info| {
+                            info.get("name").and_then(Value::as_str) == Some(track)
+                                || info.get("slug").and_then(Value::as_str) == Some(track)
+                        })
+                        .and_then(|info| info.get("slug"))
+                        .and_then(Value::as_str)
+                        .unwrap_or(track);
+                    event_object.insert("track".to_owned(), json!({"slug": slug}));
                 } else {
                     event_object.remove("track");
                 }
@@ -231,39 +260,25 @@ fn normalize_legacy_schedule(mut value: serde_json::Value) -> Option<serde_json:
         day_object.remove("rooms");
     }
 
-    let conference_rooms = conference
-        .get("rooms")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|room| {
-            let name = room.get("name")?.as_str()?;
-            Some(json!({
-                "name": name,
-                "slug": room.get("slug"),
-                "guid": room.get("guid"),
-                "features": room.get("features")
-            }))
-        })
-        .collect::<Vec<_>>();
-    conference.insert("rooms".to_owned(), json!(conference_rooms));
+    conference.insert("rooms".to_owned(), Value::Array(conference_rooms));
 
-    let mut tracks = Vec::new();
-    for event in &events {
-        if let Some(slug) = event
-            .get("track")
-            .and_then(|track| track.get("slug"))
-            .and_then(Value::as_str)
-        {
-            if !tracks.iter().any(|track: &Value| {
-                track.get("slug").and_then(Value::as_str) == Some(slug)
-            }) {
-                tracks.push(json!({"name": slug, "slug": slug}));
+    if conference_tracks.is_empty() {
+        let mut tracks = Vec::new();
+        for event in &events {
+            if let Some(slug) = event
+                .get("track")
+                .and_then(|track| track.get("slug"))
+                .and_then(Value::as_str)
+            {
+                if !tracks.iter().any(|track: &Value| {
+                    track.get("slug").and_then(Value::as_str) == Some(slug)
+                }) {
+                    tracks.push(json!({"name": slug, "slug": slug}));
+                }
             }
         }
+        conference.insert("tracks".to_owned(), Value::Array(tracks));
     }
-    conference.insert("tracks".to_owned(), Value::Array(tracks));
     schedule.insert("events".to_owned(), Value::Array(events));
     schedule.insert("persons".to_owned(), Value::Array(persons));
     Some(value)
@@ -591,7 +606,12 @@ mod tests {
                             }]
                         }
                     }],
-                    "rooms": [{"name": "Stage A"}]
+                    "rooms": [{
+                        "name": "Stage A",
+                        "slug": "stage-a",
+                        "guid": "room-guid"
+                    }],
+                    "tracks": [{"name": "Security", "slug": "security"}]
                 }
             }
         });
@@ -612,6 +632,14 @@ mod tests {
         assert_eq!(
             event.room.as_ref().and_then(|room| room.name.as_deref()),
             Some("Stage A")
+        );
+        assert_eq!(
+            event.room.as_ref().and_then(|room| room.guid.as_deref()),
+            Some("room-guid")
+        );
+        assert_eq!(
+            event.track.as_ref().map(|track| track.slug.as_str()),
+            Some("security")
         );
         assert_eq!(
             event.languages.as_deref(),
