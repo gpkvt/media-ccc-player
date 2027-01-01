@@ -1,11 +1,15 @@
 package org.gpkvt.mediacccplayer
 
 import android.view.KeyEvent
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -15,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
+import java.util.concurrent.CountDownLatch
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -87,6 +92,48 @@ class RemoteNavigationTest {
         focus("39C3", KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_UP)
         press(KeyEvent.KEYCODE_DPAD_CENTER)
         waitForFocus("Talk 0")
+    }
+
+    @Test
+    fun leftLeadsToTheSelectedSource() {
+        press(KeyEvent.KEYCODE_DPAD_LEFT)
+        assertFocused("40C3")
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitForFocus("Talk 0")
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        press(KeyEvent.KEYCODE_DPAD_LEFT)
+        assertFocused("39C3")
+    }
+
+    @Test
+    fun loadedTalksDoNotTakeTheFocusFromAnotherSource() {
+        press(KeyEvent.KEYCODE_DPAD_LEFT)
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        val gate = CountDownLatch(1)
+        application.backend.gate = gate
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        repeat(2) { press(KeyEvent.KEYCODE_DPAD_UP) }
+        assertFocused("Gronkh.tv")
+
+        gate.countDown()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasText("Talk 0")).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertFocused("Gronkh.tv")
+    }
+
+    @Test
+    fun showsAPlaybackErrorAfterTheProgressIsHidden() {
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitForFocus("Play")
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.mainClock.advanceTimeBy(6_000)
+        // The address of the recording does not exist.
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasText("Playback failed", substring = true))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     @Test
@@ -227,6 +274,23 @@ class RemoteNavigationTest {
         press(KeyEvent.KEYCODE_BACK)
         compose.onNodeWithTag("options").assertDoesNotExist()
         compose.onNodeWithTag("player").assertIsFocused()
+    }
+
+    @Test
+    fun playLooksFocusedOnAStream() {
+        openGronkh()
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitForFocus("Play")
+        val play = compose.onNode(isFocused())
+        val focused = play.brightness()
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertTrue(focused > compose.onNodeWithText("Play").brightness() + 0.3f)
+    }
+
+    /** Of the button's edge, where no text is. */
+    private fun SemanticsNodeInteraction.brightness(): Float {
+        val image = captureToImage()
+        return image.toPixelMap()[image.width / 10, image.height / 2].luminance()
     }
 
     @Test

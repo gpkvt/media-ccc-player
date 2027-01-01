@@ -277,7 +277,8 @@ private fun PlayerControls(
             onRelease = { it.player = null },
         )
 
-        if (overlay && !options) {
+        // An error stays visible, even if it comes after the progress was hidden.
+        if ((overlay || error != null) && !options) {
             ProgressOverlay(
                 title = playback.title,
                 chapter = playback.chapters

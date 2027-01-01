@@ -15,6 +15,7 @@ use std::sync::Arc;
 uniffi::setup_scaffolding!();
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
+#[uniffi(flat_error)]
 pub enum PlayerError {
     #[error("{reason}")]
     Load { reason: String },

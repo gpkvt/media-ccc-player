@@ -1,5 +1,6 @@
 package org.gpkvt.mediacccplayer
 
+import java.util.concurrent.CountDownLatch
 import org.gpkvt.mediacccplayer.core.Availability
 import org.gpkvt.mediacccplayer.core.Chapter
 import org.gpkvt.mediacccplayer.core.Congress
@@ -21,13 +22,19 @@ class FakeApplication : PlayerApplication() {
 class FakeBackend : Backend {
     @Volatile var failing = false
 
+    /** Holds back programmes until it opens. */
+    @Volatile var gate: CountDownLatch? = null
+
     override fun congresses() = loading {
         listOf("40c3" to 2026, "39c3" to 2025).map { (acronym, year) ->
             Congress(acronym, acronym.uppercase(), year, emptyList())
         }
     }
 
-    override fun programme(congress: Congress) = loading { FakeProgramme(congress.title) }
+    override fun programme(congress: Congress) = loading {
+        gate?.await()
+        FakeProgramme(congress.title)
+    }
 
     override fun recordings(guid: String) = loading {
         listOf(

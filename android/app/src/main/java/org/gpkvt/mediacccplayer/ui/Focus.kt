@@ -1,5 +1,6 @@
 package org.gpkvt.mediacccplayer.ui
 
+import androidx.compose.foundation.focusGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -13,6 +14,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 
@@ -37,6 +39,24 @@ fun rememberFocusMemory(initial: String? = null): FocusMemory = rememberSaveable
     saver = Saver(save = { it.last.orEmpty() }, restore = { FocusMemory(it.ifEmpty { null }) }),
 ) { FocusMemory(initial) }
 
+/**
+ * Keeps the focus out of a new screen until its first frame.
+ *
+ * When the old screen goes away, Android at once focuses something on the new
+ * one. Its items do not notice that yet, and would never look focused.
+ */
+@Composable
+fun Modifier.focusableAfterFirstFrame(): Modifier {
+    var drawn by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        withFrameNanos {}
+        drawn = true
+    }
+    return this
+        .focusProperties { onEnter = { if (!drawn) cancelFocusChange() } }
+        .focusGroup()
+}
+
 /** Registers an item under a [key] that is unique on its screen. */
 @Composable
 fun Modifier.remembersFocus(memory: FocusMemory, key: String): Modifier {
@@ -44,7 +64,8 @@ fun Modifier.remembersFocus(memory: FocusMemory, key: String): Modifier {
     val wanted = memory.wanted == key
     LaunchedEffect(wanted) {
         if (wanted) {
-            // An item of a lazy list may still need a frame until it can be focused.
+            // A new screen or an item of a lazy list may still need a frame until it
+            // can be focused.
             while (!requester.requestFocus(FocusDirection.Enter)) withFrameNanos {}
             // Something else may be wanted by now.
             if (memory.wanted == key) memory.wanted = null
