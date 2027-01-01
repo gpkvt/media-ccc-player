@@ -173,6 +173,7 @@ fn build_ui(app: &gtk::Application) {
                 archive_selector_poll.set_selected(u32::MAX);
 
                 let selected_conferences = Rc::new(conferences);
+                let selector_conferences = Rc::clone(&selected_conferences);
                 let selected_status = archive_status.clone();
                 let selected_list = archive_list.clone();
                 let selected_search = archive_search.clone();
@@ -182,7 +183,7 @@ fn build_ui(app: &gtk::Application) {
                 let selected_generation = Rc::clone(&archive_generation);
                 archive_selector_poll.connect_selected_notify(move |selector| {
                     let index = selector.selected() as usize;
-                    let Some(conference) = selected_conferences.get(index) else {
+                    let Some(conference) = selector_conferences.get(index) else {
                         return;
                     };
 
