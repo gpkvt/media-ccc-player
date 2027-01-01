@@ -49,14 +49,50 @@ impl ConferenceSummary {
     pub fn year(&self) -> Option<i32> {
         [
             self.schedule_url.as_deref(),
+            self.slug.as_deref(),
             self.url.as_deref(),
+            self.created_at.as_deref(),
             self.event_last_released_at.as_deref(),
             self.updated_at.as_deref(),
-            self.created_at.as_deref(),
         ]
         .into_iter()
         .flatten()
         .find_map(extract_conference_year)
+    }
+
+    pub fn schedule_url_candidates(&self) -> Vec<String> {
+        let mut candidates = Vec::new();
+
+        if let Some(url) = self
+            .schedule_url
+            .as_deref()
+            .filter(|url| !url.trim().is_empty())
+        {
+            candidates.push(url.to_owned());
+        }
+
+        let Some(slug) = self.slug.as_deref() else {
+            return candidates;
+        };
+        let Some(year) = slug
+            .strip_prefix("congress/")
+            .and_then(|year| year.parse::<i32>().ok())
+        else {
+            return candidates;
+        };
+
+        for path in [
+            "fahrplan/schedules/schedule.json",
+            "schedules/schedule.v2.json",
+            "schedules/schedule.json",
+        ] {
+            let url = format!("https://fahrplan.events.ccc.de/congress/{year}/{path}");
+            if !candidates.contains(&url) {
+                candidates.push(url);
+            }
+        }
+
+        candidates
     }
 
     pub fn display_title(&self) -> &str {
@@ -589,6 +625,28 @@ mod tests {
         };
         assert_eq!(from_url.year(), Some(2025));
         assert_eq!(from_url.display_label(), "2025 · special-event");
+    }
+
+    #[test]
+    fn uses_official_congress_schedule_fallbacks_when_api_url_is_empty() {
+        let conference = ConferenceSummary {
+            acronym: "39c3".to_owned(),
+            schedule_url: Some(String::new()),
+            slug: Some("congress/2025".to_owned()),
+            event_last_released_at: Some("2026-02-03T00:00:00+01:00".to_owned()),
+            updated_at: Some("2026-12-27T15:02:04+01:00".to_owned()),
+            ..ConferenceSummary::default()
+        };
+
+        assert_eq!(conference.year(), Some(2025));
+        assert_eq!(
+            conference.schedule_url_candidates(),
+            vec![
+                "https://fahrplan.events.ccc.de/congress/2025/fahrplan/schedules/schedule.json",
+                "https://fahrplan.events.ccc.de/congress/2025/schedules/schedule.v2.json",
+                "https://fahrplan.events.ccc.de/congress/2025/schedules/schedule.json",
+            ]
+        );
     }
 
     #[test]
