@@ -123,7 +123,7 @@ fn build_ui(app: &gtk::Application) {
             media_ref.as_ref(),
         );
     });
-    
+
     let archive_result: Arc<Mutex<Option<Result<Vec<ConferenceSummary>, String>>>> =
         Arc::new(Mutex::new(None));
     let archive_worker = Arc::clone(&archive_result);
@@ -131,7 +131,9 @@ fn build_ui(app: &gtk::Application) {
         let fetched = MediaClient::new()
             .fetch_conferences()
             .map_err(|error| error.to_string());
-        *archive_worker.lock().expect("archive result mutex poisoned") = Some(fetched);
+        *archive_worker
+            .lock()
+            .expect("archive result mutex poisoned") = Some(fetched);
     });
 
     let archive_selector_poll = archive_selector.clone();
@@ -178,15 +180,13 @@ fn build_ui(app: &gtk::Application) {
                         return;
                     };
 
-                    if selected_schedule
-                        .borrow()
-                        .as_ref()
-                        .is_some_and(|loaded| {
-                            loaded.schedule.conference.acronym.eq_ignore_ascii_case(
-                                &conference.acronym,
-                            )
-                        })
-                    {
+                    if selected_schedule.borrow().as_ref().is_some_and(|loaded| {
+                        loaded
+                            .schedule
+                            .conference
+                            .acronym
+                            .eq_ignore_ascii_case(&conference.acronym)
+                    }) {
                         return;
                     }
 
@@ -232,7 +232,6 @@ fn build_ui(app: &gtk::Application) {
         gtk::glib::ControlFlow::Break
     });
 }
-
 
 fn load_archive_conference(
     acronym: String,
@@ -359,9 +358,8 @@ fn load_archive_conference(
                             }
                         }
                         Err(error) => {
-                            media_status.set_text(&format!(
-                                "Media catalogue could not be loaded: {error}"
-                            ));
+                            media_status
+                                .set_text(&format!("Media catalogue could not be loaded: {error}"));
                         }
                     }
 
