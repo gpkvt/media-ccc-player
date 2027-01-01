@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use thiserror::Error;
 
-use crate::fahrplan::FahrplanEvent;
+use crate::fahrplan::{Conference, Fahrplan, FahrplanEvent, LocalizedText, Participant, Schedule};
 
 const API_BASE: &str = "https://api.media.ccc.de/public";
 
@@ -341,6 +341,77 @@ impl MediaRecording {
                 .recording_url
                 .as_deref()
                 .is_some_and(|url| !url.is_empty())
+    }
+}
+
+impl MediaConference {
+    /// Builds a substitute Fahrplan from the published recordings, for
+    /// conferences whose schedule cannot be loaded.
+    ///
+    /// It lists only released talks and has no rooms, tracks or speaker GUIDs.
+    pub fn to_fahrplan(&self, acronym: &str) -> Fahrplan {
+        let events = self.events.iter().map(MediaEvent::to_schedule_event);
+
+        Fahrplan {
+            schedule: Schedule {
+                conference: Conference {
+                    acronym: acronym.to_owned(),
+                    title: self.title.clone().unwrap_or_else(|| acronym.to_owned()),
+                    days: Vec::new(),
+                    rooms: Vec::new(),
+                    tracks: Vec::new(),
+                },
+                events: events.collect(),
+                persons: Vec::new(),
+                version: None,
+                state: None,
+            },
+        }
+    }
+}
+
+impl MediaEvent {
+    fn to_schedule_event(&self) -> FahrplanEvent {
+        let start = self
+            .date
+            .as_deref()
+            .and_then(|date| chrono::DateTime::parse_from_rfc3339(date).ok());
+        let end = start
+            .zip(self.duration.or(self.length))
+            .map(|(start, seconds)| start + chrono::Duration::seconds(seconds as i64));
+
+        FahrplanEvent {
+            event_type: String::new(),
+            guid: self.guid.clone(),
+            start,
+            end,
+            title: self
+                .title
+                .clone()
+                .unwrap_or_else(|| "Untitled recording".to_owned()),
+            subtitle: self.subtitle.clone(),
+            abstract_text: None,
+            description: self.description.clone().map(LocalizedText::Text),
+            participants: self
+                .persons
+                .iter()
+                .map(|name| Participant {
+                    guid: None,
+                    name: name.clone(),
+                    role: String::new(),
+                })
+                .collect(),
+            room: None,
+            track: None,
+            languages: self
+                .original_language
+                .clone()
+                .map(|language| vec![language]),
+            flags: Vec::new(),
+            state: None,
+            url: self.link.clone(),
+            meta: serde_json::Value::Null,
+        }
     }
 }
 
@@ -820,6 +891,33 @@ mod tests {
         assert_eq!(event.recordings_of_kind(MediaRecordingKind::Video).len(), 1);
         assert_eq!(event.recordings_of_kind(MediaRecordingKind::Audio).len(), 2);
         assert!(event.recordings[1].has_language("fra"));
+    }
+
+    #[test]
+    fn builds_a_searchable_fahrplan_from_recordings() {
+        let conference: MediaConference = serde_json::from_str(
+            r#"{
+              "title": "38C3",
+              "events": [{
+                "guid": "A",
+                "title": "Recorded talk",
+                "date": "2024-12-30T14:30:00.000+01:00",
+                "duration": 1800,
+                "persons": ["Speaker"]
+              }, {}]
+            }"#,
+        )
+        .unwrap();
+
+        let fahrplan = conference.to_fahrplan("38c3");
+        let event = &fahrplan.schedule.events[0];
+
+        assert_eq!(fahrplan.schedule.conference.acronym, "38c3");
+        assert_eq!(fahrplan.schedule.events.len(), 2);
+        assert_eq!(event.guid.as_deref(), Some("A"));
+        assert_eq!(event.end.unwrap().to_rfc3339(), "2024-12-30T15:00:00+01:00");
+        assert_eq!(fahrplan.search("speaker").len(), 1);
+        assert_eq!(fahrplan.schedule.events[1].title, "Untitled recording");
     }
 
     #[test]
