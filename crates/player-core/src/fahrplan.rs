@@ -185,17 +185,17 @@ fn normalize_legacy_schedule(mut value: serde_json::Value) -> Option<serde_json:
                     };
                     let guid = person.get("guid").and_then(Value::as_str);
 
-                    if let Some(guid) = guid {
-                        if !persons.iter().any(|existing: &Value| {
+                    if let Some(guid) = guid
+                        && !persons.iter().any(|existing: &Value| {
                             existing.get("guid").and_then(Value::as_str) == Some(guid)
-                        }) {
-                            persons.push(json!({
-                                "guid": guid,
-                                "name": name,
-                                "biography": person.get("biography"),
-                                "url": person.get("url")
-                            }));
-                        }
+                        })
+                    {
+                        persons.push(json!({
+                            "guid": guid,
+                            "name": name,
+                            "biography": person.get("biography"),
+                            "url": person.get("url")
+                        }));
                     }
 
                     participants.push(json!({
@@ -221,10 +221,10 @@ fn normalize_legacy_schedule(mut value: serde_json::Value) -> Option<serde_json:
                     event_object.insert("languages".to_owned(), json!(languages));
                 }
 
-                if let Some(do_not_record) = event_object.remove("do_not_record") {
-                    if do_not_record.as_bool() == Some(true) {
-                        event_object.insert("flags".to_owned(), json!(["DO_NOT_RECORD"]));
-                    }
+                if let Some(do_not_record) = event_object.remove("do_not_record")
+                    && do_not_record.as_bool() == Some(true)
+                {
+                    event_object.insert("flags".to_owned(), json!(["DO_NOT_RECORD"]));
                 }
 
                 let start = event_object
@@ -235,19 +235,18 @@ fn normalize_legacy_schedule(mut value: serde_json::Value) -> Option<serde_json:
                     event_object.insert("start".to_owned(), json!(start));
                 }
 
-                if !event_object.contains_key("end") {
-                    if let (Some(start), Some(duration)) = (
+                if !event_object.contains_key("end")
+                    && let (Some(start), Some(duration)) = (
                         event_object.get("start").and_then(Value::as_str),
                         event_object.get("duration").and_then(Value::as_str),
-                    ) {
-                        if let (Ok(start), Some(seconds)) = (
-                            chrono::DateTime::parse_from_rfc3339(start),
-                            parse_legacy_duration(duration),
-                        ) {
-                            let end = start + chrono::Duration::seconds(seconds);
-                            event_object.insert("end".to_owned(), json!(end.to_rfc3339()));
-                        }
-                    }
+                    )
+                    && let (Ok(start), Some(seconds)) = (
+                        chrono::DateTime::parse_from_rfc3339(start),
+                        parse_legacy_duration(duration),
+                    )
+                {
+                    let end = start + chrono::Duration::seconds(seconds);
+                    event_object.insert("end".to_owned(), json!(end.to_rfc3339()));
                 }
 
                 event_object.remove("date");
@@ -268,13 +267,11 @@ fn normalize_legacy_schedule(mut value: serde_json::Value) -> Option<serde_json:
                 .get("track")
                 .and_then(|track| track.get("slug"))
                 .and_then(Value::as_str)
-            {
-                if !tracks
+                && !tracks
                     .iter()
                     .any(|track: &Value| track.get("slug").and_then(Value::as_str) == Some(slug))
-                {
-                    tracks.push(json!({"name": slug, "slug": slug}));
-                }
+            {
+                tracks.push(json!({"name": slug, "slug": slug}));
             }
         }
         conference.insert("tracks".to_owned(), Value::Array(tracks));
