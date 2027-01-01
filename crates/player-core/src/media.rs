@@ -46,12 +46,49 @@ pub struct ConferenceSummary {
 }
 
 impl ConferenceSummary {
+    pub fn year(&self) -> Option<i32> {
+        [
+            self.schedule_url.as_deref(),
+            self.url.as_deref(),
+            self.event_last_released_at.as_deref(),
+            self.updated_at.as_deref(),
+            self.created_at.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .find_map(extract_conference_year)
+        .or_else(|| {
+            let digits: String = self
+                .acronym
+                .chars()
+                .take_while(char::is_ascii_digit)
+                .collect();
+            let number = digits.parse::<i32>().ok()?;
+            self.acronym.to_ascii_lowercase().contains("c3").then_some(1986 + number)
+        })
+    }
+
     pub fn display_title(&self) -> &str {
         self.title
             .as_deref()
             .filter(|title| !title.is_empty())
             .unwrap_or(&self.acronym)
     }
+
+    pub fn display_label(&self) -> String {
+        match self.year() {
+            Some(year) => format!("{year} · {}", self.display_title()),
+            None => self.display_title().to_owned(),
+        }
+    }
+}
+
+fn extract_conference_year(value: &str) -> Option<i32> {
+    value
+        .as_bytes()
+        .windows(4)
+        .filter_map(|digits| std::str::from_utf8(digits).ok()?.parse::<i32>().ok())
+        .find(|year| (2000..=2099).contains(year))
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -546,6 +583,25 @@ mod tests {
             conferences[2].display_title(),
             "Conference without recordings"
         );
+    }
+
+    #[test]
+    fn derives_conference_year_from_schedule_url_and_congress_acronym() {
+        let from_url = ConferenceSummary {
+            acronym: "special-event".to_owned(),
+            schedule_url: Some(
+                "https://fahrplan.events.ccc.de/congress/2025/fahrplan/schedule.json".to_owned(),
+            ),
+            ..ConferenceSummary::default()
+        };
+        let from_acronym = ConferenceSummary {
+            acronym: "39c3".to_owned(),
+            ..ConferenceSummary::default()
+        };
+
+        assert_eq!(from_url.year(), Some(2025));
+        assert_eq!(from_acronym.year(), Some(2025));
+        assert_eq!(from_url.display_label(), "2025 · special-event");
     }
 
     #[test]
