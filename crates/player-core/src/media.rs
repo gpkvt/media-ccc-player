@@ -81,12 +81,15 @@ impl ConferenceSummary {
             return candidates;
         };
 
-        for path in [
-            "fahrplan/schedules/schedule.json",
-            "schedules/schedule.v2.json",
-            "schedules/schedule.json",
+        for url in [
+            format!(
+                "https://fahrplan.events.ccc.de/congress/{year}/fahrplan/schedules/schedule.json"
+            ),
+            format!("https://fahrplan.events.ccc.de/congress/{year}/fahrplan/schedule.json"),
+            format!("https://fahrplan.events.ccc.de/congress/{year}/schedules/schedule.v2.json"),
+            format!("https://fahrplan.events.ccc.de/congress/{year}/schedules/schedule.json"),
+            format!("https://api.events.ccc.de/congress/{year}/schedule.json"),
         ] {
-            let url = format!("https://fahrplan.events.ccc.de/congress/{year}/{path}");
             if !candidates.contains(&url) {
                 candidates.push(url);
             }
@@ -643,8 +646,10 @@ mod tests {
             conference.schedule_url_candidates(),
             vec![
                 "https://fahrplan.events.ccc.de/congress/2025/fahrplan/schedules/schedule.json",
+                "https://fahrplan.events.ccc.de/congress/2025/fahrplan/schedule.json",
                 "https://fahrplan.events.ccc.de/congress/2025/schedules/schedule.v2.json",
                 "https://fahrplan.events.ccc.de/congress/2025/schedules/schedule.json",
+                "https://api.events.ccc.de/congress/2025/schedule.json",
             ]
         );
     }
