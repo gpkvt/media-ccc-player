@@ -155,6 +155,10 @@ fn build_ui(app: &gtk::Application) {
 
         match fetched {
             Ok(conferences) => {
+                let conferences: Vec<_> = conferences
+                    .into_iter()
+                    .filter(ConferenceSummary::is_congress)
+                    .collect();
                 if conferences.is_empty() {
                     archive_status.set_text("The conference archive is empty.");
                     return gtk::glib::ControlFlow::Break;
