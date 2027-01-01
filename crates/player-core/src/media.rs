@@ -98,6 +98,7 @@ impl ConferenceSummary {
             format!(
                 "https://fahrplan.events.ccc.de/congress/{year}/fahrplan/schedules/schedule.json"
             ),
+            format!("https://fahrplan.events.ccc.de/congress/{year}/Fahrplan/schedule.json"),
             format!("https://fahrplan.events.ccc.de/congress/{year}/fahrplan/schedule.json"),
             format!("https://fahrplan.events.ccc.de/congress/{year}/schedules/schedule.v2.json"),
             format!("https://fahrplan.events.ccc.de/congress/{year}/schedules/schedule.json"),
@@ -675,6 +676,7 @@ mod tests {
             conference.schedule_url_candidates(),
             vec![
                 "https://fahrplan.events.ccc.de/congress/2025/fahrplan/schedules/schedule.json",
+                "https://fahrplan.events.ccc.de/congress/2025/Fahrplan/schedule.json",
                 "https://fahrplan.events.ccc.de/congress/2025/fahrplan/schedule.json",
                 "https://fahrplan.events.ccc.de/congress/2025/schedules/schedule.v2.json",
                 "https://fahrplan.events.ccc.de/congress/2025/schedules/schedule.json",
