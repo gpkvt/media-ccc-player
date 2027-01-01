@@ -1,11 +1,15 @@
 package org.gpkvt.mediacccplayer
 
 import android.view.KeyEvent
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -270,6 +274,23 @@ class RemoteNavigationTest {
         press(KeyEvent.KEYCODE_BACK)
         compose.onNodeWithTag("options").assertDoesNotExist()
         compose.onNodeWithTag("player").assertIsFocused()
+    }
+
+    @Test
+    fun playLooksFocusedOnAStream() {
+        openGronkh()
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitForFocus("Play")
+        val play = compose.onNode(isFocused())
+        val focused = play.brightness()
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertTrue(focused > compose.onNodeWithText("Play").brightness() + 0.3f)
+    }
+
+    /** Of the button's edge, where no text is. */
+    private fun SemanticsNodeInteraction.brightness(): Float {
+        val image = captureToImage()
+        return image.toPixelMap()[image.width / 10, image.height / 2].luminance()
     }
 
     @Test

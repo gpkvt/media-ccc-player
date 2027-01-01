@@ -65,7 +65,7 @@ private fun congressKey(congress: Congress) = "congress:${congress.acronym}"
 
 @Composable
 fun HomeScreen(model: PlayerViewModel) {
-    val focus = rememberFocusMemory(if (model.gronkhSelected) GRONKH else null)
+    val focus = rememberFocusMemory(GRONKH)
 
     Row(Modifier.fillMaxSize()) {
         Sources(model, focus)
