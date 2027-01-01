@@ -364,8 +364,10 @@ fn parse_conference_archive(
             .or(right.updated_at.as_deref())
             .or(right.created_at.as_deref())
             .unwrap_or("");
-        right_date
-            .cmp(left_date)
+        right
+            .year()
+            .cmp(&left.year())
+            .then_with(|| right_date.cmp(left_date))
             .then_with(|| right.acronym.cmp(&left.acronym))
     });
 
