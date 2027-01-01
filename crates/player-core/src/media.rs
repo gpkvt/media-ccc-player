@@ -68,7 +68,9 @@ impl ConferenceSummary {
                 .acronym
                 .to_ascii_lowercase()
                 .strip_suffix("c3")
-                .is_some_and(|number| !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()))
+                .is_some_and(|number| {
+                    !number.is_empty() && number.chars().all(|c| c.is_ascii_digit())
+                })
     }
 
     pub fn schedule_url_candidates(&self) -> Vec<String> {
