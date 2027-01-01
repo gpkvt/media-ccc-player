@@ -11,6 +11,6 @@ pub use fahrplan::{
 pub mod media;
 
 pub use media::{
-    MediaCatalogue, MediaClient, MediaConference, MediaError, MediaEvent, MediaLoadFailure,
-    MediaRecording, MediaRecordingKind,
+    ConferenceSummary, MediaCatalogue, MediaClient, MediaConference, MediaError, MediaEvent,
+    MediaLoadFailure, MediaRecording, MediaRecordingKind,
 };
