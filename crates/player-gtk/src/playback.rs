@@ -18,10 +18,17 @@ pub struct TalkPlayer {
     pending_start_ms: Cell<Option<u64>>,
     last_saved_ms: Cell<u64>,
     on_saved: RefCell<Option<Box<dyn Fn()>>>,
+    error_label: gtk::Label,
 }
 
 impl TalkPlayer {
     pub fn new(video: gtk::Video, history: Rc<WatchHistory>, guid: String) -> Rc<Self> {
+        let error_label = gtk::Label::new(None);
+        error_label.set_xalign(0.0);
+        error_label.set_wrap(true);
+        error_label.set_visible(false);
+        error_label.add_css_class("error");
+
         Rc::new(Self {
             video,
             history,
@@ -29,15 +36,58 @@ impl TalkPlayer {
             pending_start_ms: Cell::new(None),
             last_saved_ms: Cell::new(0),
             on_saved: RefCell::new(None),
+            error_label,
         })
     }
 
-    /// Calls `callback` whenever [`Self::resume_at`] may have changed.
-    pub fn connect_saved(&self, callback: impl Fn() + 'static) {
-        *self.on_saved.borrow_mut() = Some(Box::new(callback));
+    /// Explains why playback failed. Hidden otherwise.
+    pub fn error_label(&self) -> &gtk::Label {
+        &self.error_label
     }
 
-    pub fn resume_at(&self) -> Option<u64> {
+    /// Adds buttons to start or resume. They call `play` with the position in
+    /// milliseconds.
+    pub fn add_buttons(self: &Rc<Self>, controls: &gtk::Box, play: impl Fn(u64) + Clone + 'static) {
+        let resume = gtk::Button::new();
+        let start_over = gtk::Button::with_label("Start over");
+        controls.append(&resume);
+        controls.append(&start_over);
+
+        let resume_play = play.clone();
+        let player = Rc::clone(self);
+        resume.connect_clicked(move |_| resume_play(player.resume_at().unwrap_or(0)));
+        start_over.connect_clicked(move |_| play(0));
+
+        let player = Rc::downgrade(self);
+        let update = move || {
+            let resume_at = player.upgrade().and_then(|player| player.resume_at());
+            resume.set_label(&match resume_at {
+                Some(position) => format!("▶ Resume at {}", format_time(position)),
+                None => "▶ Play".to_owned(),
+            });
+            start_over.set_visible(resume_at.is_some());
+        };
+        update();
+        *self.on_saved.borrow_mut() = Some(Box::new(update));
+    }
+
+    /// Saves and stops when `window` closes or the application quits.
+    pub fn stop_with(self: &Rc<Self>, window: &gtk::Window) {
+        // Quitting the application does not close its other windows first.
+        if let Some(app) = gtk::gio::Application::default() {
+            let player = Rc::downgrade(self);
+            app.connect_shutdown(move |_| {
+                if let Some(player) = player.upgrade() {
+                    player.stop();
+                }
+            });
+        }
+
+        let player = Rc::clone(self);
+        window.connect_unrealize(move |_| player.stop());
+    }
+
+    fn resume_at(&self) -> Option<u64> {
         self.history.resume_at(&self.guid)
     }
 
@@ -57,17 +107,12 @@ impl TalkPlayer {
         });
 
         let player = Rc::downgrade(self);
-        stream.connect_seeking_notify(move |stream| {
-            if let Some(player) = player.upgrade() {
-                player.finish_start(stream);
-            }
-        });
-
-        let player = Rc::downgrade(self);
         stream.connect_timestamp_notify(move |stream| {
-            if let Some(player) = player.upgrade()
-                && position_ms(stream).abs_diff(player.last_saved_ms.get()) >= SAVE_INTERVAL_MS
-            {
+            let Some(player) = player.upgrade() else {
+                return;
+            };
+            player.finish_start(stream);
+            if position_ms(stream).abs_diff(player.last_saved_ms.get()) >= SAVE_INTERVAL_MS {
                 player.save();
             }
         });
@@ -82,6 +127,20 @@ impl TalkPlayer {
             }
         });
 
+        let player = Rc::downgrade(self);
+        stream.connect_error_notify(move |stream| {
+            if let Some(player) = player.upgrade()
+                && let Some(error) = stream.error()
+            {
+                player.error_label.set_text(&format!(
+                    "Playback failed: {}",
+                    short_error(error.message())
+                ));
+                player.error_label.set_visible(true);
+            }
+        });
+
+        self.error_label.set_visible(false);
         self.video.set_autoplay(true);
         self.video.set_media_stream(Some(&stream));
         self.video.set_visible(true);
@@ -100,7 +159,7 @@ impl TalkPlayer {
         self.play(url, position);
     }
 
-    pub fn stop(&self) {
+    fn stop(&self) {
         self.save();
         self.video.set_media_stream(None::<&gtk::MediaStream>);
     }
@@ -111,13 +170,12 @@ impl TalkPlayer {
         {
             stream.seek(i64::try_from(start_ms * 1_000).unwrap_or(i64::MAX));
         }
-        // Without a seek, for example in a live stream, this is the start.
-        self.finish_start(stream);
     }
 
+    /// The position stays at zero for a moment, even after seeking.
     fn finish_start(&self, stream: &gtk::MediaFile) {
         let is_current = self.video.media_stream().as_ref() == Some(stream.upcast_ref());
-        if is_current && stream.is_prepared() && !stream.is_seeking() && stream.error().is_none() {
+        if is_current && !stream.is_seeking() && stream.timestamp() > 0 {
             self.pending_start_ms.set(None);
         }
     }
@@ -138,6 +196,15 @@ impl TalkPlayer {
         if let Some(callback) = self.on_saved.borrow().as_ref() {
             callback();
         }
+    }
+}
+
+/// GStreamer puts the failing element first and adds debug details below.
+fn short_error(message: &str) -> &str {
+    let line = message.lines().next().unwrap_or_default();
+    match line.strip_prefix("Error from element ") {
+        Some(rest) => rest.split_once(": ").map_or(rest, |(_, reason)| reason),
+        None => line,
     }
 }
 
@@ -164,6 +231,14 @@ pub fn format_time(milliseconds: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shortens_errors() {
+        let message = "Error from element /GstPlayBin:playbin/GstSoupHTTPSrc:source: \
+            Could not connect.\nInternal data stream error.\ngstbasesrc.c(3177)";
+        assert_eq!(short_error(message), "Could not connect.");
+        assert_eq!(short_error("No such file"), "No such file");
+    }
 
     #[test]
     fn formats_times() {

@@ -9,6 +9,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+type ChangeCallback = Box<dyn Fn(&str)>;
+
 #[derive(Clone, Copy, Deserialize, Serialize)]
 struct Progress {
     position_ms: u64,
@@ -19,6 +21,7 @@ struct Progress {
 pub struct WatchHistory {
     path: PathBuf,
     entries: RefCell<BTreeMap<String, Progress>>,
+    on_changed: RefCell<Vec<ChangeCallback>>,
 }
 
 impl WatchHistory {
@@ -31,13 +34,26 @@ impl WatchHistory {
         Self {
             path,
             entries: RefCell::new(entries),
+            on_changed: RefCell::default(),
         }
+    }
+
+    /// Calls `callback` with the GUID of each talk whose progress changes.
+    pub fn connect_changed(&self, callback: impl Fn(&str) + 'static) {
+        self.on_changed.borrow_mut().push(Box::new(callback));
     }
 
     /// Where to resume, or `None` to start from the beginning.
     pub fn resume_at(&self, guid: &str) -> Option<u64> {
         let progress = *self.entries.borrow().get(guid)?;
         resume_position(progress.position_ms, progress.duration_ms)
+    }
+
+    /// The watched share from 0 to 1, or `None` for talks that are not in progress.
+    pub fn fraction(&self, guid: &str) -> Option<f64> {
+        let position_ms = self.resume_at(guid)?;
+        let duration_ms = self.entries.borrow().get(guid)?.duration_ms;
+        (duration_ms > 0).then_some(position_ms as f64 / duration_ms as f64)
     }
 
     /// Finished and barely started talks are forgotten.
@@ -55,6 +71,11 @@ impl WatchHistory {
 
         if let Err(error) = write(&self.path, &entries) {
             eprintln!("Could not save {}: {error}", self.path.display());
+        }
+        drop(entries);
+
+        for callback in self.on_changed.borrow().iter() {
+            callback(guid);
         }
     }
 }
@@ -81,6 +102,7 @@ fn write(path: &Path, entries: &BTreeMap<String, Progress>) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::rc::Rc;
 
     const HOUR: u64 = 3_600_000;
 
@@ -113,6 +135,31 @@ mod tests {
 
         assert_eq!(file.load().resume_at("talk"), Some(HOUR / 2));
         assert_eq!(file.load().resume_at("other"), None);
+    }
+
+    #[test]
+    fn reports_the_watched_share() {
+        let file = TestFile::new("fraction");
+        let history = Rc::new(file.load());
+        let reported = Rc::new(RefCell::new(Vec::new()));
+        let (changed, log) = (Rc::downgrade(&history), Rc::clone(&reported));
+        history.connect_changed(move |guid| {
+            let fraction = changed.upgrade().unwrap().fraction(guid);
+            log.borrow_mut().push((guid.to_owned(), fraction));
+        });
+
+        history.save("talk", HOUR / 4, HOUR);
+        history.save("talk", HOUR, HOUR);
+        history.save("unknown length", HOUR, 0);
+
+        assert_eq!(
+            *reported.borrow(),
+            [
+                ("talk".to_owned(), Some(0.25)),
+                ("talk".to_owned(), None),
+                ("unknown length".to_owned(), None),
+            ]
+        );
     }
 
     #[test]

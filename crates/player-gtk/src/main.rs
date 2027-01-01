@@ -1,12 +1,16 @@
+mod gronkh_page;
 mod history;
 mod playback;
+mod player_window;
+mod progress;
 
 use gtk::prelude::*;
 use history::WatchHistory;
-use playback::{TalkPlayer, format_time};
+use playback::TalkPlayer;
 use player_core::{
     ConferenceSummary, Fahrplan, MediaCatalogue, MediaClient, MediaEvent, MediaRecording,
 };
+use progress::ProgressBars;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -28,6 +32,11 @@ fn main() -> gtk::glib::ExitCode {
     let history = Rc::new(WatchHistory::load(
         gtk::glib::user_data_dir().join("media-ccc-player/history.json"),
     ));
+    app.connect_startup(|_| {
+        if let Some(display) = gtk::gdk::Display::default() {
+            progress::load_style(&display);
+        }
+    });
     app.connect_activate(move |app| build_ui(app, &history));
     app.run()
 }
@@ -75,24 +84,44 @@ fn build_ui(app: &gtk::Application, history: &Rc<WatchHistory>) {
     scrolled.set_child(Some(&list));
     root.append(&scrolled);
 
-    window.set_child(Some(&root));
+    let pages = gtk::Stack::new();
+    pages.add_titled(&root, None, "media.ccc.de");
+    let gronkh = gronkh_page::build(window.upcast_ref(), history);
+    gronkh.set_margin_top(12);
+    gronkh.set_margin_bottom(12);
+    gronkh.set_margin_start(12);
+    gronkh.set_margin_end(12);
+    pages.add_titled(&gronkh, None, "Gronkh.tv");
+
+    let switcher = gtk::StackSwitcher::new();
+    switcher.set_stack(Some(&pages));
+    switcher.set_halign(gtk::Align::Center);
+    switcher.set_margin_top(12);
+
+    let layout = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    layout.append(&switcher);
+    layout.append(&pages);
+    window.set_child(Some(&layout));
     window.present();
 
     let schedule: Rc<RefCell<Option<Fahrplan>>> = Rc::default();
     let media: Rc<RefCell<Option<MediaCatalogue>>> = Rc::default();
     let visible_events: Rc<RefCell<Vec<Option<usize>>>> = Rc::default();
+    let progress = ProgressBars::new(history);
     let archive_generation = Rc::new(Cell::new(0_u64));
 
     let search_schedule = Rc::clone(&schedule);
     let search_media = Rc::clone(&media);
     let search_list = list.clone();
     let search_visible = Rc::clone(&visible_events);
+    let search_progress = Rc::clone(&progress);
 
     search.connect_search_changed(move |entry| {
         if let Some(fahrplan) = search_schedule.borrow().as_ref() {
             render_events(
                 &search_list,
                 &search_visible,
+                &search_progress,
                 fahrplan,
                 search_media.borrow().as_ref(),
                 entry.text().as_str(),
@@ -155,6 +184,7 @@ fn build_ui(app: &gtk::Application, history: &Rc<WatchHistory>) {
     let archive_schedule = Rc::clone(&schedule);
     let archive_media = Rc::clone(&media);
     let archive_visible = Rc::clone(&visible_events);
+    let archive_progress = Rc::clone(&progress);
     gtk::glib::timeout_add_local(Duration::from_millis(100), move || {
         let fetched = archive_result
             .lock()
@@ -191,6 +221,7 @@ fn build_ui(app: &gtk::Application, history: &Rc<WatchHistory>) {
                 let selected_schedule = Rc::clone(&archive_schedule);
                 let selected_media = Rc::clone(&archive_media);
                 let selected_visible = Rc::clone(&archive_visible);
+                let selected_progress = Rc::clone(&archive_progress);
                 let selected_generation = Rc::clone(&archive_generation);
                 archive_selector_poll.connect_selected_notify(move |selector| {
                     let index = selector.selected() as usize;
@@ -228,6 +259,7 @@ fn build_ui(app: &gtk::Application, history: &Rc<WatchHistory>) {
                             schedule: Rc::clone(&selected_schedule),
                             media: Rc::clone(&selected_media),
                             visible_events: Rc::clone(&selected_visible),
+                            progress: Rc::clone(&selected_progress),
                             generation: Rc::clone(&selected_generation),
                             request_generation,
                         },
@@ -266,6 +298,7 @@ struct ConferenceView {
     schedule: Rc<RefCell<Option<Fahrplan>>>,
     media: Rc<RefCell<Option<MediaCatalogue>>>,
     visible_events: Rc<RefCell<Vec<Option<usize>>>>,
+    progress: Rc<ProgressBars>,
     generation: Rc<Cell<u64>>,
     request_generation: u64,
 }
@@ -281,6 +314,7 @@ impl ConferenceView {
             render_events(
                 &self.list,
                 &self.visible_events,
+                &self.progress,
                 fahrplan,
                 self.media.borrow().as_ref(),
                 self.search.text().as_str(),
@@ -409,6 +443,7 @@ fn load_recordings(acronym: String, schedule_problem: Option<String>, view: Conf
 fn render_events(
     list: &gtk::ListBox,
     visible_events: &Rc<RefCell<Vec<Option<usize>>>>,
+    progress: &ProgressBars,
     fahrplan: &Fahrplan,
     media: Option<&MediaCatalogue>,
     query: &str,
@@ -416,6 +451,7 @@ fn render_events(
     while let Some(child) = list.first_child() {
         list.remove(&child);
     }
+    progress.clear();
 
     let mut indices: Vec<usize> = if query.trim().is_empty() {
         (0..fahrplan.schedule.events.len()).collect()
@@ -543,6 +579,10 @@ fn render_events(
 
         content.append(&vod_label);
 
+        if let Some(guid) = event.guid.as_deref() {
+            content.append(&progress.add(guid));
+        }
+
         let row = gtk::ListBoxRow::new();
         row.set_activatable(true);
         row.set_child(Some(&content));
@@ -620,8 +660,8 @@ fn show_event_window(
 
     let window = gtk::Window::builder()
         .title(&event.title)
-        .default_width(1000)
-        .default_height(760)
+        .default_width(1200)
+        .default_height(820)
         .transient_for(parent)
         .modal(false)
         .build();
@@ -759,9 +799,10 @@ fn show_event_window(
         .unwrap_or_default();
 
     let player = gtk::Video::new();
-    player.set_hexpand(true);
-    player.set_vexpand(true);
     player.set_visible(false);
+
+    let controls = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let mut error_label = None;
 
     if recordings.is_empty() {
         let message = gtk::Label::new(Some(
@@ -778,40 +819,12 @@ fn show_event_window(
             .filter_map(|recording| recording.recording_url.clone())
             .collect();
 
-        let heading = gtk::Label::new(Some("Available recordings"));
-        heading.set_xalign(0.0);
-        heading.add_css_class("title-3");
-        content.append(&heading);
-
         let selector = gtk::DropDown::from_strings(&label_refs);
         selector.set_selected(0);
-        content.append(&selector);
-
-        let play = gtk::Button::new();
-        let start_over = gtk::Button::with_label("Start over");
-        let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        buttons.append(&play);
-        buttons.append(&start_over);
-        content.append(&buttons);
+        selector.set_tooltip_text(Some("Available recordings"));
 
         let guid = event.guid.clone().unwrap_or_default();
         let talk_player = TalkPlayer::new(player.clone(), Rc::clone(history), guid);
-
-        let update_buttons = {
-            let talk_player = Rc::downgrade(&talk_player);
-            let play = play.clone();
-            let start_over = start_over.clone();
-            move || {
-                let resume_at = talk_player.upgrade().and_then(|player| player.resume_at());
-                play.set_label(&match resume_at {
-                    Some(position) => format!("▶ Resume at {}", format_time(position)),
-                    None => "▶ Play".to_owned(),
-                });
-                start_over.set_visible(resume_at.is_some());
-            }
-        };
-        update_buttons();
-        talk_player.connect_saved(update_buttons);
 
         let play_selected = {
             let talk_player = Rc::clone(&talk_player);
@@ -823,11 +836,9 @@ fn show_event_window(
                 }
             }
         };
-
-        let resume_selected = play_selected.clone();
-        let resume_player = Rc::clone(&talk_player);
-        play.connect_clicked(move |_| resume_selected(resume_player.resume_at().unwrap_or(0)));
-        start_over.connect_clicked(move |_| play_selected(0));
+        talk_player.add_buttons(&controls, play_selected);
+        controls.append(&selector);
+        error_label = Some(talk_player.error_label().clone());
 
         let switch_player = Rc::clone(&talk_player);
         selector.connect_selected_notify(move |dropdown| {
@@ -836,18 +847,7 @@ fn show_event_window(
             }
         });
 
-        // Quitting the application does not close the talk windows first.
-        if let Some(app) = gtk::gio::Application::default() {
-            let quit_player = Rc::downgrade(&talk_player);
-            app.connect_shutdown(move |_| {
-                if let Some(player) = quit_player.upgrade() {
-                    player.stop();
-                }
-            });
-        }
-        window.connect_unrealize(move |_| talk_player.stop());
-
-        content.append(&player);
+        talk_player.stop_with(&window);
     }
 
     let scrolled = gtk::ScrolledWindow::builder()
@@ -857,14 +857,19 @@ fn show_event_window(
         .build();
 
     root.append(&scrolled);
+    if let Some(error_label) = &error_label {
+        root.append(error_label);
+    }
 
     let close = gtk::Button::with_label("Close");
     close.set_halign(gtk::Align::End);
+    close.set_hexpand(true);
     let close_window = window.clone();
     close.connect_clicked(move |_| close_window.close());
-    root.append(&close);
+    controls.append(&close);
+    root.append(&controls);
 
-    window.set_child(Some(&root));
+    player_window::set_content(&window, &player, &root);
     window.present();
 }
 
