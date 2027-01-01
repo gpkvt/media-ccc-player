@@ -28,6 +28,26 @@ pub enum MediaError {
     MissingScheduleGuid,
 }
 
+/// Lightweight entry in the public conference archive.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct ConferenceSummary {
+    pub acronym: String,
+    pub title: Option<String>,
+    pub slug: Option<String>,
+    pub description: Option<String>,
+    pub schedule_url: Option<String>,
+    pub created_at: Option<String>,
+    pub updated_at: Option<String>,
+    pub event_last_released_at: Option<String>,
+    pub url: Option<String>,
+}
+
+impl ConferenceSummary {
+    pub fn display_title(&self) -> &str {
+        self.title.as_deref().filter(|title| !title.is_empty()).unwrap_or(&self.acronym)
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct MediaConference {
     pub acronym: Option<String>,
@@ -279,6 +299,54 @@ impl MediaClient {
         Self {
             http: Client::new(),
         }
+    }
+
+    /// Fetches the lightweight conference archive, including conferences
+    /// that do not have recordings yet. No event or recording details are loaded.
+    pub fn fetch_conferences(&self) -> Result<Vec<ConferenceSummary>, MediaError> {
+        let value: serde_json::Value = self
+            .http
+            .get(format!("{API_BASE}/conferences"))
+            .query(&[("include_empty", "true")])
+            .send()?
+            .error_for_status()?
+            .json()?;
+
+        let entries = value
+            .as_array()
+            .or_else(|| value.get("conferences").and_then(serde_json::Value::as_array))
+            .ok_or_else(|| {
+                reqwest::Error::from(std::io::Error::other(
+                    "conference archive response is not an array",
+                ))
+            })?;
+
+        let mut conferences: Vec<ConferenceSummary> = entries
+            .iter()
+            .cloned()
+            .map(serde_json::from_value)
+            .collect::<Result<_, _>>()
+            .map_err(|error| {
+                reqwest::Error::from(std::io::Error::other(error.to_string()))
+            })?;
+
+        conferences.sort_by(|left, right| {
+            let left_date = left
+                .created_at
+                .as_deref()
+                .or(left.updated_at.as_deref())
+                .unwrap_or("");
+            let right_date = right
+                .created_at
+                .as_deref()
+                .or(right.updated_at.as_deref())
+                .unwrap_or("");
+            right_date
+                .cmp(left_date)
+                .then_with(|| right.acronym.cmp(&left.acronym))
+        });
+
+        Ok(conferences)
     }
 
     /// Fetches the public conference catalogue, including event summaries.
