@@ -108,6 +108,160 @@ pub struct FahrplanEvent {
     pub meta: serde_json::Value,
 }
 
+
+fn normalize_legacy_schedule(mut value: serde_json::Value) -> Option<serde_json::Value> {
+    use serde_json::{Value, json};
+
+    let schedule = value.get_mut("schedule")?.as_object_mut()?;
+    if schedule.get("events").is_some_and(Value::is_array) {
+        return None;
+    }
+
+    let conference = schedule.get_mut("conference")?.as_object_mut()?;
+    let days = conference.get_mut("days")?.as_array_mut()?;
+    let mut events = Vec::new();
+
+    for day in days.iter_mut() {
+        let day_object = day.as_object_mut()?;
+        let day_start = day_object.remove("day_start")?;
+        let day_end = day_object.remove("day_end")?;
+        day_object.insert("start".to_owned(), day_start);
+        day_object.insert("end".to_owned(), day_end);
+
+        let rooms = day_object.get_mut("rooms")?.as_object_mut()?;
+        for (room_name, room_events) in rooms.iter_mut() {
+            let room_events = room_events.as_array_mut()?;
+            for event in room_events.iter_mut() {
+                let event_object = event.as_object_mut()?;
+                event_object.insert("room".to_owned(), json!({"name": room_name}));
+
+                if let Some(track) = event_object.get("track").and_then(Value::as_str) {
+                    event_object.insert("track".to_owned(), json!({"slug": track}));
+                } else {
+                    event_object.remove("track");
+                }
+
+                let participants = event_object
+                    .remove("persons")
+                    .and_then(|persons| persons.as_array().cloned())
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter_map(|person| {
+                        let name = person
+                            .get("name")
+                            .or_else(|| person.get("public_name"))
+                            .and_then(Value::as_str)?;
+                        Some(json!({
+                            "guid": person.get("guid").and_then(Value::as_str),
+                            "name": name,
+                            "role": "SPEAKER"
+                        }))
+                    })
+                    .collect::<Vec<_>>();
+                event_object.insert("participants".to_owned(), Value::Array(participants));
+
+                if let Some(language) = event_object.remove("language") {
+                    let languages = language
+                        .as_str()
+                        .map(|language| {
+                            language
+                                .split(',')
+                                .map(str::trim)
+                                .filter(|language| !language.is_empty())
+                                .map(str::to_owned)
+                                .collect::<Vec<_>>()
+                        })
+                        .unwrap_or_default();
+                    event_object.insert("languages".to_owned(), json!(languages));
+                }
+
+                if let Some(do_not_record) = event_object.remove("do_not_record") {
+                    if do_not_record.as_bool() == Some(true) {
+                        event_object.insert("flags".to_owned(), json!(["DO_NOT_RECORD"]));
+                    }
+                }
+
+                let start = event_object
+                    .get("date")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                if let Some(start) = start {
+                    event_object.insert("start".to_owned(), json!(start));
+                }
+
+                if !event_object.contains_key("end") {
+                    if let (Some(start), Some(duration)) = (
+                        event_object.get("start").and_then(Value::as_str),
+                        event_object.get("duration").and_then(Value::as_str),
+                    ) {
+                        if let (Ok(start), Some(seconds)) = (
+                            chrono::DateTime::parse_from_rfc3339(start),
+                            parse_legacy_duration(duration),
+                        ) {
+                            let end = start + chrono::Duration::seconds(seconds);
+                            event_object.insert("end".to_owned(), json!(end.to_rfc3339()));
+                        }
+                    }
+                }
+
+                event_object.remove("date");
+                event_object.remove("duration");
+                event_object.remove("start_time");
+                events.push(event.clone());
+            }
+        }
+        day_object.remove("rooms");
+    }
+
+    let conference_rooms = conference
+        .get("rooms")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|room| {
+            let name = room.get("name")?.as_str()?;
+            Some(json!({
+                "name": name,
+                "slug": room.get("slug"),
+                "guid": room.get("guid"),
+                "features": room.get("features")
+            }))
+        })
+        .collect::<Vec<_>>();
+    conference.insert("rooms".to_owned(), json!(conference_rooms));
+
+    let mut tracks = Vec::new();
+    for event in &events {
+        if let Some(slug) = event
+            .get("track")
+            .and_then(|track| track.get("slug"))
+            .and_then(Value::as_str)
+        {
+            if !tracks.iter().any(|track: &Value| {
+                track.get("slug").and_then(Value::as_str) == Some(slug)
+            }) {
+                tracks.push(json!({"name": slug, "slug": slug}));
+            }
+        }
+    }
+    conference.insert("tracks".to_owned(), Value::Array(tracks));
+    schedule.insert("events".to_owned(), Value::Array(events));
+    schedule.insert("persons".to_owned(), json!([]));
+    Some(value)
+}
+
+fn parse_legacy_duration(duration: &str) -> Option<i64> {
+    let mut parts = duration.split(':');
+    let hours = parts.next()?.parse::<i64>().ok()?;
+    let minutes = parts.next()?.parse::<i64>().ok()?;
+    let seconds = parts.next().map(str::parse::<i64>).transpose().ok().flatten().unwrap_or(0);
+    if parts.next().is_some() || minutes >= 60 || seconds >= 60 {
+        return None;
+    }
+    Some(hours * 3600 + minutes * 60 + seconds)
+}
+
 impl FahrplanEvent {
     /// A recording opt-out is explicit; absence of this flag does not
     /// guarantee that a room or event will be recorded.
@@ -185,7 +339,10 @@ pub enum FahrplanError {
 
 impl Fahrplan {
     pub fn from_json(json: &str) -> Result<Self, FahrplanError> {
-        Ok(serde_json::from_str(json)?)
+        let value: serde_json::Value = serde_json::from_str(json)?;
+        let normalized = normalize_legacy_schedule(value.clone());
+        let value = normalized.as_ref().unwrap_or(&value);
+        Ok(serde_json::from_value(value.clone())?)
     }
 
     pub fn fetch(url: &str) -> Result<Self, FahrplanError> {
@@ -360,6 +517,56 @@ mod tests {
       }
     }
     "#;
+
+    #[test]
+    fn converts_legacy_nested_schedule_json() {
+        let legacy = serde_json::json!({
+            "schedule": {
+                "version": "legacy-v1",
+                "conference": {
+                    "acronym": "oldc3",
+                    "title": "Older Congress",
+                    "days": [{
+                        "index": 1,
+                        "date": "2025-12-27",
+                        "day_start": "2025-12-27T09:00:00+01:00",
+                        "day_end": "2025-12-28T04:00:00+01:00",
+                        "rooms": {
+                            "Stage A": [{
+                                "guid": "event-guid",
+                                "date": "2025-12-27T11:00:00+01:00",
+                                "duration": "00:30",
+                                "title": "Legacy talk",
+                                "subtitle": "A subtitle",
+                                "track": "Security",
+                                "language": "en,de",
+                                "abstract": "Legacy abstract",
+                                "description": "Legacy description",
+                                "do_not_record": true,
+                                "persons": [{
+                                    "guid": "speaker-guid",
+                                    "name": "Legacy speaker"
+                                }]
+                            }]
+                        }
+                    }],
+                    "rooms": [{"name": "Stage A"}]
+                }
+            }
+        });
+
+        let schedule = Fahrplan::from_json(&legacy.to_string()).unwrap();
+        let event = &schedule.schedule.events[0];
+
+        assert_eq!(schedule.schedule.events.len(), 1);
+        assert_eq!(event.guid.as_deref(), Some("event-guid"));
+        assert_eq!(event.start.unwrap().to_rfc3339(), "2025-12-27T11:00:00+01:00");
+        assert_eq!(event.end.unwrap().to_rfc3339(), "2025-12-27T11:30:00+01:00");
+        assert_eq!(event.room.as_ref().and_then(|room| room.name.as_deref()), Some("Stage A"));
+        assert_eq!(event.languages.as_deref(), Some(&["en".to_owned(), "de".to_owned()][..]));
+        assert!(event.has_recording_opt_out());
+        assert_eq!(event.participants[0].guid.as_deref(), Some("speaker-guid"));
+    }
 
     #[test]
     fn parses_schedule_and_searches_speakers() {
