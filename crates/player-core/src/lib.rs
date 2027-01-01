@@ -5,8 +5,12 @@ pub mod fahrplan;
 
 pub use fahrplan::{
     Conference, Fahrplan, FahrplanDay, FahrplanEvent, LocalizedText, Participant, Person, Room,
-    RoomFeatures, RoomInfo, Schedule, Track, TrackInfo,
+    RoomFeatures, RoomInfo, Schedule, SessionDay, Track, TrackInfo,
 };
+
+pub mod gronkh;
+
+pub mod history;
 
 pub mod media;
 
