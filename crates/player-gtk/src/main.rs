@@ -1,5 +1,6 @@
 mod history;
 mod playback;
+mod progress;
 
 use gtk::prelude::*;
 use history::WatchHistory;
@@ -7,6 +8,7 @@ use playback::{TalkPlayer, format_time};
 use player_core::{
     ConferenceSummary, Fahrplan, MediaCatalogue, MediaClient, MediaEvent, MediaRecording,
 };
+use progress::ProgressBars;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -28,6 +30,11 @@ fn main() -> gtk::glib::ExitCode {
     let history = Rc::new(WatchHistory::load(
         gtk::glib::user_data_dir().join("media-ccc-player/history.json"),
     ));
+    app.connect_startup(|_| {
+        if let Some(display) = gtk::gdk::Display::default() {
+            progress::load_style(&display);
+        }
+    });
     app.connect_activate(move |app| build_ui(app, &history));
     app.run()
 }
@@ -81,18 +88,21 @@ fn build_ui(app: &gtk::Application, history: &Rc<WatchHistory>) {
     let schedule: Rc<RefCell<Option<Fahrplan>>> = Rc::default();
     let media: Rc<RefCell<Option<MediaCatalogue>>> = Rc::default();
     let visible_events: Rc<RefCell<Vec<Option<usize>>>> = Rc::default();
+    let progress = ProgressBars::new(history);
     let archive_generation = Rc::new(Cell::new(0_u64));
 
     let search_schedule = Rc::clone(&schedule);
     let search_media = Rc::clone(&media);
     let search_list = list.clone();
     let search_visible = Rc::clone(&visible_events);
+    let search_progress = Rc::clone(&progress);
 
     search.connect_search_changed(move |entry| {
         if let Some(fahrplan) = search_schedule.borrow().as_ref() {
             render_events(
                 &search_list,
                 &search_visible,
+                &search_progress,
                 fahrplan,
                 search_media.borrow().as_ref(),
                 entry.text().as_str(),
@@ -155,6 +165,7 @@ fn build_ui(app: &gtk::Application, history: &Rc<WatchHistory>) {
     let archive_schedule = Rc::clone(&schedule);
     let archive_media = Rc::clone(&media);
     let archive_visible = Rc::clone(&visible_events);
+    let archive_progress = Rc::clone(&progress);
     gtk::glib::timeout_add_local(Duration::from_millis(100), move || {
         let fetched = archive_result
             .lock()
@@ -191,6 +202,7 @@ fn build_ui(app: &gtk::Application, history: &Rc<WatchHistory>) {
                 let selected_schedule = Rc::clone(&archive_schedule);
                 let selected_media = Rc::clone(&archive_media);
                 let selected_visible = Rc::clone(&archive_visible);
+                let selected_progress = Rc::clone(&archive_progress);
                 let selected_generation = Rc::clone(&archive_generation);
                 archive_selector_poll.connect_selected_notify(move |selector| {
                     let index = selector.selected() as usize;
@@ -228,6 +240,7 @@ fn build_ui(app: &gtk::Application, history: &Rc<WatchHistory>) {
                             schedule: Rc::clone(&selected_schedule),
                             media: Rc::clone(&selected_media),
                             visible_events: Rc::clone(&selected_visible),
+                            progress: Rc::clone(&selected_progress),
                             generation: Rc::clone(&selected_generation),
                             request_generation,
                         },
@@ -266,6 +279,7 @@ struct ConferenceView {
     schedule: Rc<RefCell<Option<Fahrplan>>>,
     media: Rc<RefCell<Option<MediaCatalogue>>>,
     visible_events: Rc<RefCell<Vec<Option<usize>>>>,
+    progress: Rc<ProgressBars>,
     generation: Rc<Cell<u64>>,
     request_generation: u64,
 }
@@ -281,6 +295,7 @@ impl ConferenceView {
             render_events(
                 &self.list,
                 &self.visible_events,
+                &self.progress,
                 fahrplan,
                 self.media.borrow().as_ref(),
                 self.search.text().as_str(),
@@ -409,6 +424,7 @@ fn load_recordings(acronym: String, schedule_problem: Option<String>, view: Conf
 fn render_events(
     list: &gtk::ListBox,
     visible_events: &Rc<RefCell<Vec<Option<usize>>>>,
+    progress: &ProgressBars,
     fahrplan: &Fahrplan,
     media: Option<&MediaCatalogue>,
     query: &str,
@@ -416,6 +432,7 @@ fn render_events(
     while let Some(child) = list.first_child() {
         list.remove(&child);
     }
+    progress.clear();
 
     let mut indices: Vec<usize> = if query.trim().is_empty() {
         (0..fahrplan.schedule.events.len()).collect()
@@ -542,6 +559,10 @@ fn render_events(
         }
 
         content.append(&vod_label);
+
+        if let Some(guid) = event.guid.as_deref() {
+            content.append(&progress.add(guid));
+        }
 
         let row = gtk::ListBoxRow::new();
         row.set_activatable(true);
