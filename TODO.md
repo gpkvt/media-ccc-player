@@ -132,6 +132,51 @@ This file is the implementation roadmap for the media.ccc.de player. Items are o
   - Keep documentation aligned with implemented behaviour; do not describe planned features as available.
   - **Why:** contributors and users need an accurate picture of what works and how to build the application.
 
+## 7. Future improvements (optional; not first-release blockers)
+
+These items are deliberately separate from the core implementation roadmap. They should be considered after the archive, schedule, talk details, and basic playback experience are reliable. Each should remain optional unless real usage demonstrates that it is essential.
+
+- [ ] **Background audio playback and operating-system media controls.**
+  - Allow audio recordings to continue when the app is backgrounded or its window is closed, with a clear distinction between closing the detail window and stopping playback.
+  - Integrate desktop media keys and Android notification/lock-screen controls where the platform supports them.
+  - Handle interruptions, audio focus changes, headphone disconnects, and output-device changes; define whether playback pauses or resumes.
+  - **Why:** talks are often listened to while doing something else. Expected media controls and interruption handling make audio playback practical without requiring the app to stay in the foreground.
+
+- [ ] **Offline access to archive and schedule data.**
+  - Cache the conference index and previously loaded schedules, with an explicit refresh/invalidation policy.
+  - Make cached talk metadata available without a network connection and show when data may be stale.
+  - Consider recording downloads only as a separate opt-in feature, with storage location, available-space checks, cancellation, and deletion controls.
+  - **Why:** conference Wi-Fi and mobile connectivity can be unreliable. A small metadata cache provides useful offline access without immediately introducing the complexity and storage cost of downloading media.
+
+- [ ] **Bookmarks and a personal watch list.**
+  - Let users bookmark talks and maintain a watch-later list.
+  - Add simple filters for bookmarked, watched, and unwatched sessions without hiding the complete Fahrplan by default.
+  - Keep this data local-first and make its persistence independent of a particular congress selection.
+  - **Why:** the archive contains more talks than most users can watch at once. Bookmarks provide a lightweight way to plan and return to interesting sessions.
+
+- [ ] **Richer schedule navigation.**
+  - Add day and track filters while preserving access to all sessions.
+  - Display event times in the user's local timezone and make the timezone explicit when it differs from the congress location.
+  - For current or upcoming schedules, optionally distinguish ongoing and upcoming sessions using the correct local time.
+  - **Why:** large multi-day schedules are easier to scan when users can narrow the view, and clear timezone handling prevents missed sessions when browsing from elsewhere.
+
+- [ ] **Harden API resilience and request lifecycle management.**
+  - Set sensible connection/read timeouts and make in-flight requests cancellable when their result is no longer needed.
+  - Avoid duplicate concurrent fetches for the same archive, schedule, or catalogue; define when cached data is reused and refreshed.
+  - Test partial, malformed, missing-field, empty, and temporarily unavailable API responses.
+  - **Why:** the application depends on a public service whose network and data can be imperfect. Predictable failure handling prevents hangs, wasted requests, and inconsistent UI state.
+
+- [ ] **Keep personal data portable and private.**
+  - Store history and bookmarks locally by default; do not require an account for core functionality.
+  - Define a documented export/import format for personal data and test round-tripping it.
+  - Avoid collecting analytics or transmitting personal activity unless a clearly explained feature explicitly requires it.
+  - **Why:** watch history and bookmarks describe personal interests. Local-first storage keeps the app useful without an account and gives users control over their data.
+
+- [ ] **Consider optional cross-device synchronisation.**
+  - Only after local history/bookmarks and their export format are stable, evaluate a sync mechanism and document its security, conflict resolution, and server requirements.
+  - Keep sync opt-in and ensure the app remains fully usable when sync is disabled or unavailable.
+  - **Why:** synchronisation can be convenient across Linux and Android, but it adds infrastructure, privacy, authentication, and conflict-handling costs. It should not become a dependency for basic playback.
+
 ## Product constraints to preserve
 
 - Fahrplan is the primary view; all scheduled sessions remain visible regardless of recording availability.
@@ -142,3 +187,4 @@ This file is the implementation roadmap for the media.ccc.de player. Items are o
 - Initially support released VODs; livestream, Relive, and prerelease support are later work.
 - Keep the player non-modal so schedule browsing can continue during playback.
 - Keep shared API and domain logic in `player-core`; frontends should remain presentation/platform layers.
+- Optional future features must not compromise the core experience, add unnecessary views, or make accounts/network services mandatory.
