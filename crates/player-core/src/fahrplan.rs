@@ -108,7 +108,6 @@ pub struct FahrplanEvent {
     pub meta: serde_json::Value,
 }
 
-
 fn normalize_legacy_schedule(mut value: serde_json::Value) -> Option<serde_json::Value> {
     use serde_json::{Value, json};
 
