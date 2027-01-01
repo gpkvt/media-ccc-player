@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
+import java.util.concurrent.CountDownLatch
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -87,6 +88,48 @@ class RemoteNavigationTest {
         focus("39C3", KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_UP)
         press(KeyEvent.KEYCODE_DPAD_CENTER)
         waitForFocus("Talk 0")
+    }
+
+    @Test
+    fun leftLeadsToTheSelectedSource() {
+        press(KeyEvent.KEYCODE_DPAD_LEFT)
+        assertFocused("40C3")
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitForFocus("Talk 0")
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        press(KeyEvent.KEYCODE_DPAD_LEFT)
+        assertFocused("39C3")
+    }
+
+    @Test
+    fun loadedTalksDoNotTakeTheFocusFromAnotherSource() {
+        press(KeyEvent.KEYCODE_DPAD_LEFT)
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        val gate = CountDownLatch(1)
+        application.backend.gate = gate
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        repeat(2) { press(KeyEvent.KEYCODE_DPAD_UP) }
+        assertFocused("Gronkh.tv")
+
+        gate.countDown()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasText("Talk 0")).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertFocused("Gronkh.tv")
+    }
+
+    @Test
+    fun showsAPlaybackErrorAfterTheProgressIsHidden() {
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitForFocus("Play")
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.mainClock.advanceTimeBy(6_000)
+        // The address of the recording does not exist.
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasText("Playback failed", substring = true))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     @Test
