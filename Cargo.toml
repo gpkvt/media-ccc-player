@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/player-core"]
+members = ["crates/player-core", "crates/player-gtk"]
 
 [workspace.package]
 version = "0.1.0"
