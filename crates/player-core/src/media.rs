@@ -290,6 +290,45 @@ impl MediaCatalogue {
     }
 }
 
+
+fn parse_conference_archive(
+    value: serde_json::Value,
+) -> Result<Vec<ConferenceSummary>, MediaError> {
+    let entries = value
+        .as_array()
+        .or_else(|| value.get("conferences").and_then(serde_json::Value::as_array))
+        .ok_or_else(|| {
+            MediaError::InvalidResponse("conference archive response is not an array".to_owned())
+        })?;
+
+    let mut conferences: Vec<ConferenceSummary> = entries
+        .iter()
+        .cloned()
+        .map(serde_json::from_value)
+        .collect::<Result<_, _>>()
+        .map_err(|error| MediaError::InvalidResponse(error.to_string()))?;
+
+    conferences.sort_by(|left, right| {
+        let left_date = left
+            .event_last_released_at
+            .as_deref()
+            .or(left.updated_at.as_deref())
+            .or(left.created_at.as_deref())
+            .unwrap_or("");
+        let right_date = right
+            .event_last_released_at
+            .as_deref()
+            .or(right.updated_at.as_deref())
+            .or(right.created_at.as_deref())
+            .unwrap_or("");
+        right_date
+            .cmp(left_date)
+            .then_with(|| right.acronym.cmp(&left.acronym))
+    });
+
+    Ok(conferences)
+}
+
 const DEFAULT_MEDIA_CONCURRENCY: usize = 6;
 
 #[derive(Clone, Debug, Default)]
@@ -315,39 +354,7 @@ impl MediaClient {
             .error_for_status()?
             .json()?;
 
-        let entries = value
-            .as_array()
-            .or_else(|| value.get("conferences").and_then(serde_json::Value::as_array))
-            .ok_or_else(|| {
-                MediaError::InvalidResponse(
-                    "conference archive response is not an array".to_owned(),
-                )
-            })?;
-
-        let mut conferences: Vec<ConferenceSummary> = entries
-            .iter()
-            .cloned()
-            .map(serde_json::from_value)
-            .collect::<Result<_, _>>()
-            .map_err(|error| MediaError::InvalidResponse(error.to_string()))?;
-
-        conferences.sort_by(|left, right| {
-            let left_date = left
-                .created_at
-                .as_deref()
-                .or(left.updated_at.as_deref())
-                .unwrap_or("");
-            let right_date = right
-                .created_at
-                .as_deref()
-                .or(right.updated_at.as_deref())
-                .unwrap_or("");
-            right_date
-                .cmp(left_date)
-                .then_with(|| right.acronym.cmp(&left.acronym))
-        });
-
-        Ok(conferences)
+        parse_conference_archive(value)
     }
 
     /// Fetches the public conference catalogue, including event summaries.
@@ -500,6 +507,51 @@ impl MediaClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_archive_with_empty_conferences_and_sorts_newest_first() {
+        let value = serde_json::json!([
+            {
+                "acronym": "older",
+                "title": "Older conference",
+                "event_last_released_at": "2024-01-01T12:00:00Z",
+                "schedule_url": "https://fahrplan.example/older/schedule.v2.json"
+            },
+            {
+                "acronym": "newer",
+                "title": "Newer conference",
+                "event_last_released_at": "2026-01-01T12:00:00Z",
+                "schedule_url": "https://fahrplan.example/newer/schedule.v2.json"
+            },
+            {
+                "acronym": "empty",
+                "title": "Conference without recordings",
+                "schedule_url": "https://fahrplan.example/empty/schedule.v2.json"
+            }
+        ]);
+
+        let conferences = parse_conference_archive(value).unwrap();
+
+        assert_eq!(conferences.len(), 3);
+        assert_eq!(conferences[0].acronym, "newer");
+        assert_eq!(conferences[1].acronym, "older");
+        assert_eq!(conferences[2].acronym, "empty");
+        assert_eq!(conferences[2].display_title(), "Conference without recordings");
+    }
+
+    #[test]
+    fn parses_wrapped_conference_archive_response() {
+        let value = serde_json::json!({
+            "conferences": [
+                {"acronym": "40c3", "title": "40th Chaos Communication Congress"}
+            ]
+        });
+
+        let conferences = parse_conference_archive(value).unwrap();
+
+        assert_eq!(conferences.len(), 1);
+        assert_eq!(conferences[0].acronym, "40c3");
+    }
 
     #[test]
     fn parses_media_event_and_recording_variants() {
