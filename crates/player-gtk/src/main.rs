@@ -199,6 +199,13 @@ fn build_ui(app: &gtk::Application) {
                     selected_generation.set(selected_generation.get().wrapping_add(1));
                     let request_generation = selected_generation.get();
 
+                    *selected_schedule.borrow_mut() = None;
+                    *selected_media.borrow_mut() = None;
+                    selected_visible.borrow_mut().clear();
+                    while let Some(child) = selected_list.first_child() {
+                        selected_list.remove(&child);
+                    }
+
                     let schedule_urls = conference.schedule_url_candidates();
                     if schedule_urls.is_empty() {
                         selected_status.set_text(&format!(
