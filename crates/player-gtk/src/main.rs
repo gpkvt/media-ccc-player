@@ -256,7 +256,13 @@ fn build_ui(app: &gtk::Application) {
             .as_deref()
             .and_then(|guid| media_ref.as_ref()?.event_by_guid(guid));
 
-        show_event_window(&parent, fahrplan, event_index, media_event);
+        show_event_window(
+            parent.upcast_ref(),
+            fahrplan,
+            event_index,
+            media_event,
+            media_ref.as_ref(),
+        );
     });
 }
 
@@ -457,10 +463,11 @@ fn recording_label(recording: &MediaRecording) -> String {
 }
 
 fn show_event_window(
-    parent: &gtk::ApplicationWindow,
+    parent: &gtk::Window,
     fahrplan: &Fahrplan,
     event_index: usize,
     media_event: Option<&MediaEvent>,
+    media_catalogue: Option<&MediaCatalogue>,
 ) {
     let Some(event) = fahrplan.schedule.events.get(event_index) else {
         return;
@@ -468,6 +475,7 @@ fn show_event_window(
 
     let schedule = fahrplan.clone();
     let media = media_event.cloned();
+    let media_catalogue = media_catalogue.cloned();
 
     let window = gtk::Window::builder()
         .title(&event.title)
@@ -540,10 +548,17 @@ fn show_event_window(
         let speaker_name = participant.name.clone();
         let speaker_schedule = schedule.clone();
         let speaker_parent = window.clone();
+        let speaker_media = media_catalogue.clone();
 
         button.connect_clicked(move |_| {
             if let Some(guid) = speaker_guid.as_deref() {
-                show_speaker_window(&speaker_parent, &speaker_schedule, guid, &speaker_name);
+                show_speaker_window(
+                    speaker_parent.upcast_ref(),
+                    &speaker_schedule,
+                    speaker_media.as_ref(),
+                    guid,
+                    &speaker_name,
+                );
             }
         });
 
@@ -557,9 +572,7 @@ fn show_event_window(
 
     content.append(&speakers);
 
-    if let Some(abstract_text) = event.abstract_text.as_ref()
-        && let Some(text) = abstract_text.get("en")
-    {
+    if let Some(text) = event.abstract_text.as_ref().and_then(|text| text.get("en")) {
         let heading = gtk::Label::new(Some("Abstract"));
         heading.set_xalign(0.0);
         heading.add_css_class("title-3");
@@ -569,31 +582,10 @@ fn show_event_window(
         label.set_xalign(0.0);
         label.set_wrap(true);
         label.set_selectable(true);
-        content.append(&label);
-    } else if let Some(abstract_text) = event.abstract_text.as_ref()
-        && let Some(text) = abstract_text.get("de")
-    {
-        let heading = gtk::Label::new(Some("Abstract"));
-        heading.set_xalign(0.0);
-        heading.add_css_class("title-3");
-        content.append(&heading);
-
-        let label = gtk::Label::new(Some(text));
-        label.set_xalign(0.0);
-        label.set_wrap(true);
-        label.set_selectable(true);
-        content.append(&label);
-    } else if let Some(abstract_text) = event.abstract_text.as_ref()
-        && let Some(text) = abstract_text.get("")
-    {
-        let label = gtk::Label::new(Some(text));
-        label.set_xalign(0.0);
-        label.set_wrap(true);
         content.append(&label);
     }
 
-    if let Some(description) = event.description.as_ref()
-        && let Some(text) = description.get("en").or_else(|| description.get("de"))
+    if let Some(text) = event.description.as_ref().and_then(|text| text.get("en"))
     {
         let heading = gtk::Label::new(Some("Description"));
         heading.set_xalign(0.0);
@@ -696,6 +688,7 @@ fn show_event_window(
 fn show_speaker_window(
     parent: &gtk::Window,
     fahrplan: &Fahrplan,
+    media: Option<&MediaCatalogue>,
     speaker_guid: &str,
     speaker_name: &str,
 ) {
@@ -746,7 +739,22 @@ fn show_speaker_window(
     let talks = gtk::ListBox::new();
     talks.add_css_class("boxed-list");
 
-    for (index, event) in fahrplan.speaker_events(speaker_guid).iter().enumerate() {
+    let event_indices: Vec<usize> = fahrplan
+        .schedule
+        .events
+        .iter()
+        .enumerate()
+        .filter_map(|(index, event)| {
+            event
+                .participants
+                .iter()
+                .any(|participant| participant.guid.as_deref() == Some(speaker_guid))
+                .then_some(index)
+        })
+        .collect();
+
+    for event_index in &event_indices {
+        let event = &fahrplan.schedule.events[*event_index];
         let label = gtk::Label::new(Some(&event.title));
         label.set_xalign(0.0);
         label.set_wrap(true);
@@ -755,9 +763,33 @@ fn show_speaker_window(
         row.set_child(Some(&label));
         row.set_activatable(true);
         talks.append(&row);
-
-        let _ = index;
     }
+
+    let talk_schedule = fahrplan.clone();
+    let talk_media = media.cloned();
+    let talk_parent = window.clone();
+    talks.connect_row_activated(move |_, row| {
+        let Some(event_index) = event_indices.get(row.index() as usize).copied() else {
+            return;
+        };
+
+        let Some(event) = talk_schedule.schedule.events.get(event_index) else {
+            return;
+        };
+
+        let media_event = event
+            .guid
+            .as_deref()
+            .and_then(|guid| talk_media.as_ref()?.event_by_guid(guid));
+
+        show_event_window(
+            talk_parent.upcast_ref(),
+            &talk_schedule,
+            event_index,
+            media_event,
+            talk_media.as_ref(),
+        );
+    });
 
     let scrolled = gtk::ScrolledWindow::builder()
         .vexpand(true)
