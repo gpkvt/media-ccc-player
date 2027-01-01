@@ -3,7 +3,7 @@ use player_core::{
     ConferenceSummary, Fahrplan, MediaCatalogue, MediaClient, MediaEvent, MediaRecording,
 };
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     rc::Rc,
     sync::{Arc, Mutex},
     thread,
@@ -71,6 +71,7 @@ fn build_ui(app: &gtk::Application) {
     let schedule: Rc<RefCell<Option<Fahrplan>>> = Rc::default();
     let media: Rc<RefCell<Option<MediaCatalogue>>> = Rc::default();
     let visible_events: Rc<RefCell<Vec<Option<usize>>>> = Rc::default();
+    let archive_generation = Rc::new(Cell::new(0_u64));
 
     let search_schedule = Rc::clone(&schedule);
     let search_media = Rc::clone(&media);
@@ -174,6 +175,7 @@ fn build_ui(app: &gtk::Application) {
                 let selected_schedule = Rc::clone(&archive_schedule);
                 let selected_media = Rc::clone(&archive_media);
                 let selected_visible = Rc::clone(&archive_visible);
+                let selected_generation = Rc::clone(&archive_generation);
                 archive_selector_poll.connect_selected_notify(move |selector| {
                     let index = selector.selected() as usize;
                     let Some(conference) = selected_conferences.get(index) else {
@@ -198,6 +200,8 @@ fn build_ui(app: &gtk::Application) {
                         return;
                     };
 
+                    selected_generation.set(selected_generation.get().wrapping_add(1));
+                    let request_generation = selected_generation.get();
                     load_archive_conference(
                         conference.acronym.clone(),
                         schedule_url,
@@ -207,6 +211,8 @@ fn build_ui(app: &gtk::Application) {
                         Rc::clone(&selected_schedule),
                         Rc::clone(&selected_media),
                         Rc::clone(&selected_visible),
+                        Rc::clone(&selected_generation),
+                        request_generation,
                     );
                 });
 
@@ -242,6 +248,8 @@ fn load_archive_conference(
     schedule_store: Rc<RefCell<Option<Fahrplan>>>,
     media_store: Rc<RefCell<Option<MediaCatalogue>>>,
     visible_events: Rc<RefCell<Vec<Option<usize>>>>,
+    generation: Rc<Cell<u64>>,
+    request_generation: u64,
 ) {
     status.set_text(&format!("Loading {acronym} schedule…"));
     let result: ScheduleResult = Arc::new(Mutex::new(None));
@@ -259,8 +267,13 @@ fn load_archive_conference(
     let poll_schedule = Rc::clone(&schedule_store);
     let poll_media = Rc::clone(&media_store);
     let poll_visible = Rc::clone(&visible_events);
+    let poll_generation = Rc::clone(&generation);
 
     gtk::glib::timeout_add_local(Duration::from_millis(100), move || {
+        if poll_generation.get() != request_generation {
+            return gtk::glib::ControlFlow::Break;
+        }
+
         let fetched = result
             .lock()
             .expect("schedule result mutex poisoned")
@@ -313,7 +326,12 @@ fn load_archive_conference(
                 let media_store = Rc::clone(&poll_media);
                 let media_visible = Rc::clone(&poll_visible);
                 let media_query = poll_search.clone();
+                let media_generation = Rc::clone(&poll_generation);
                 gtk::glib::timeout_add_local(Duration::from_millis(100), move || {
+                    if media_generation.get() != request_generation {
+                        return gtk::glib::ControlFlow::Break;
+                    }
+
                     let fetched = media_result
                         .lock()
                         .expect("media result mutex poisoned")
