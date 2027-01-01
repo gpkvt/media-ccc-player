@@ -53,7 +53,7 @@ impl WatchHistory {
     pub fn fraction(&self, guid: &str) -> Option<f64> {
         let position_ms = self.resume_at(guid)?;
         let duration_ms = self.entries.borrow().get(guid)?.duration_ms;
-        (duration_ms > 0).then(|| position_ms as f64 / duration_ms as f64)
+        (duration_ms > 0).then_some(position_ms as f64 / duration_ms as f64)
     }
 
     /// Finished and barely started talks are forgotten.
