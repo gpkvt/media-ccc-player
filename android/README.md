@@ -1,39 +1,79 @@
 # Android TV app
 
-A minimal Android TV frontend. It lists the Congress archive, loaded through
-`player-core`. Opening a conference and playback are not implemented yet.
+A frontend for Android TV and Google TV (Android 8 or newer) that is made for a
+remote. Archive, Fahrplan and recording logic come from `player-core`, through
+the UniFFI bindings in `crates/player-ffi`. Only UI, playback (Media3) and
+storage of the watch progress are Kotlin.
 
-- **UI:** Kotlin with Compose for TV.
-- **Shared core:** `crates/player-android` exposes `player-core` to Kotlin
-  through [UniFFI](https://mozilla.github.io/uniffi-rs). The Gradle task
-  `buildRust` builds it for every ABI and generates the Kotlin bindings. Keep
-  application logic in `player-core`.
+The sidebar lists the two sources:
 
-## Requirements
+- **media.ccc.de**: one entry per congress, with its Fahrplan.
+- **Gronkh.tv**: all streams, newest first, with their chapters. The site has no
+  documented API, so the app uses the one of its web player. It may change
+  without notice.
 
-- JDK 17 or newer
-- Android SDK, with `ANDROID_HOME` set, platform 37.1 and NDK 28.2.13676358
-- The Rust targets and `cargo-ndk`:
+## Remote control
+
+| Where | Key | Action |
+| --- | --- | --- |
+| Lists | Arrows, OK | Move, open |
+| Talk list, streams | Back | Go back up; press again to leave |
+| Search | Down | Go from the input to the results |
+| Playback | OK, Play/Pause | Play or pause |
+| Playback | Left, Right, Rewind, Fast forward | Seek 10 seconds; hold to go faster |
+| Playback | Next, Previous, Channel up, Channel down | Change the chapter of a stream |
+| Playback | Down, Menu | Choose chapter, audio language, speed and version |
+| Playback | Up | Show the progress |
+| Playback | Back | Hide the progress, then stop |
+
+Playback starts only from a Play button or a chapter. Watch progress stays on
+the device. That of a talk belongs to its GUID and is shared by all its versions.
+
+## Build
+
+You need JDK 21, Rust, and the Android SDK with `platforms;android-37.2` and
+`ndk;29.0.14206865`. `ANDROID_HOME` must point to the SDK.
 
 ```sh
-rustup target add armv7-linux-androideabi aarch64-linux-android i686-linux-android x86_64-linux-android
-cargo install cargo-ndk --locked
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+cd android
+./gradlew :app:assembleDebug
 ```
 
-## Build and run
+Gradle builds the Rust library and its bindings. Add `-Pabis=arm64-v8a` to build
+for one processor type only.
 
-Run these in this directory, with a TV or TV emulator connected:
+CI also attaches a debug APK to every run.
+
+## Install on a TV
+
+Enable developer options and network debugging on the TV, then:
 
 ```sh
-./gradlew installDebug
-adb shell am start -n de.gpkvt.mediacccplayer/.MainActivity
+adb connect <address of the TV>
+adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-To save time, build only the ABI your device needs. `x86` suits most TV
-emulator images:
+In an emulator, use a 64-bit TV image, such as
+`system-images;android-36;android-tv;x86_64`. Most older TV images are 32-bit
+x86, for which the app has no library.
+
+## Release
+
+`./gradlew :app:assembleRelease` creates an unsigned APK. Sign it with
+`apksigner` and a key that is kept outside the repository.
+
+## Test
 
 ```sh
-./gradlew installDebug -PrustAbis=x86
+./gradlew :app:testDebugUnitTest :app:lintDebug
 ```
 
-Check changes with `./gradlew lintDebug`.
+`RemoteNavigationTest` runs the whole UI on the JVM and uses key events only.
+To check the Rust side against the live services, run this in the repository's
+root:
+
+```sh
+cargo run -p player-ffi --example check_programme -- 39c3
+cargo run -p player-ffi --example check_streams
+```

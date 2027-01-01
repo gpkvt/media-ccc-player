@@ -1,9 +1,43 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">media.ccc.de Player</string>
-    <string name="archive_title">Congress archive</string>
-    <string name="archive_loading">Loading the conference archive…</string>
-    <string name="archive_empty">The conference archive is empty.</string>
-    <string name="archive_failed">Could not load the conference archive: %1$s</string>
+
+    <string name="loading_archive">Loading congress archive…</string>
+    <string name="loading_congress">Loading %1$s…</string>
+    <string name="archive_empty">The congress archive is empty.</string>
+    <string name="load_failed">Could not load: %1$s</string>
     <string name="retry">Try again</string>
+    <string name="recordings_only">No schedule available, showing recordings only</string>
+    <string name="recordings_unavailable">Recordings could not be loaded</string>
+
+    <string name="gronkh" translatable="false">Gronkh.tv</string>
+    <string name="chapters">Chapters</string>
+    <string name="search_streams_hint">Streams and games on Gronkh.tv</string>
+
+    <string name="search">Search</string>
+    <string name="search_hint">Talks, speakers, tracks and rooms in %1$s</string>
+    <string name="search_empty">Nothing found</string>
+    <string name="only_recorded">Only recorded</string>
+    <string name="nothing_recorded">No talk of this day has a recording yet.</string>
+    <string name="day_number">Day %1$d · %2$s</string>
+    <string name="unscheduled">Unscheduled</string>
+    <string name="not_recorded">No recording</string>
+
+    <string name="play">Play</string>
+    <string name="resume_at">Resume at %1$s</string>
+    <string name="start_over">Start over</string>
+    <string name="version">Version: %1$s</string>
+    <string name="audio_only">Audio only</string>
+    <string name="loading_recordings">Loading recordings…</string>
+    <string name="no_recording_available">There is no released recording of this session.</string>
+    <string name="talks_and_contributions">Talks and contributions</string>
+
+    <string name="player_hint">◀ ▶ Seek · OK Play or pause · ▼ Options</string>
+    <string name="player_paused">Paused</string>
+    <string name="playback_failed">Playback failed: %1$s</string>
+    <string name="playback_failed_hint">Press OK to try again, or ▼ to choose another version.</string>
+    <string name="audio_track">Audio</string>
+    <string name="audio_track_number">Track %1$d</string>
+    <string name="speed">Speed</string>
+    <string name="recording_version">Version</string>
 </resources>

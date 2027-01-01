@@ -1,4 +1,6 @@
-/.gradle/
-/.kotlin/
-/local.properties
+.gradle/
+.kotlin/
 build/
+local.properties
+*.keystore
+*.jks

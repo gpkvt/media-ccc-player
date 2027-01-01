@@ -306,12 +306,8 @@ fn load_archive_conference(acronym: String, schedule_urls: Vec<String>, view: Co
         // Without a usable schedule, the recordings are listed on their own.
         let problem = match fetched {
             Ok(fahrplan) => {
-                let actual = &fahrplan.schedule.conference.acronym;
-                if !actual.is_empty() && !actual.eq_ignore_ascii_case(&acronym) {
-                    Some(format!("schedule belongs to {actual}"))
-                } else if fahrplan.schedule.events.is_empty() {
-                    Some("schedule is empty".to_owned())
-                } else {
+                let problem = fahrplan.problem_for(&acronym);
+                if problem.is_none() {
                     view.status.set_text(&format!(
                         "{} · {} sessions · Loading recordings…",
                         fahrplan.schedule.conference.title,
@@ -319,8 +315,8 @@ fn load_archive_conference(acronym: String, schedule_urls: Vec<String>, view: Co
                     ));
                     *view.schedule.borrow_mut() = Some(fahrplan);
                     view.render();
-                    None
                 }
+                problem
             }
             Err(error) => Some(error),
         };
