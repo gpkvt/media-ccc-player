@@ -119,7 +119,6 @@ fn normalize_legacy_schedule(mut value: serde_json::Value) -> Option<serde_json:
 
     let conference = schedule.get_mut("conference")?.as_object_mut()?;
     let days = conference.get_mut("days")?.as_array_mut()?;
-    let conference_acronym = conference.get("acronym")?.as_str()?.to_owned();
     let mut events = Vec::new();
     let mut persons = Vec::new();
 
