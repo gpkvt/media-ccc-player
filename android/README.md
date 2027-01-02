@@ -120,7 +120,7 @@ x86, for which the app has no library.
 
 ## Release
 
-The [README](../README.md#publish-a-release) describes how to publish a release.
+[Publish a release](../docs/releasing.md) describes the steps.
 It needs a key that signs the app.
 
 Create the key once. Keep the file and its password safe and outside the
