@@ -64,3 +64,7 @@ See [android/README.md](android/README.md) for the remote control, building and 
 | `packaging` | Files for the Debian package |
 
 `make check` runs all Rust checks. `make` lists the other targets. Planned work is in [TODO.md](TODO.md).
+
+## License
+
+[MIT](LICENSE)
