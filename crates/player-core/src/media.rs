@@ -102,6 +102,9 @@ impl ConferenceSummary {
             format!("https://fahrplan.events.ccc.de/congress/{year}/fahrplan/schedule.json"),
             format!("https://fahrplan.events.ccc.de/congress/{year}/schedules/schedule.v2.json"),
             format!("https://fahrplan.events.ccc.de/congress/{year}/schedules/schedule.json"),
+            format!(
+                "https://fahrplan.events.ccc.de/congress/{year}/fahrplan/schedule/export/schedule.json"
+            ),
             format!("https://api.events.ccc.de/congress/{year}/schedule.json"),
         ] {
             if !candidates.contains(&url) {
@@ -371,7 +374,7 @@ impl MediaConference {
 }
 
 impl MediaEvent {
-    fn to_schedule_event(&self) -> FahrplanEvent {
+    pub(crate) fn to_schedule_event(&self) -> FahrplanEvent {
         let start = self
             .date
             .as_deref()
@@ -383,6 +386,7 @@ impl MediaEvent {
         FahrplanEvent {
             event_type: String::new(),
             guid: self.guid.clone(),
+            slug: self.slug.clone(),
             start,
             end,
             title: self
@@ -751,6 +755,7 @@ mod tests {
                 "https://fahrplan.events.ccc.de/congress/2025/fahrplan/schedule.json",
                 "https://fahrplan.events.ccc.de/congress/2025/schedules/schedule.v2.json",
                 "https://fahrplan.events.ccc.de/congress/2025/schedules/schedule.json",
+                "https://fahrplan.events.ccc.de/congress/2025/fahrplan/schedule/export/schedule.json",
                 "https://api.events.ccc.de/congress/2025/schedule.json",
             ]
         );

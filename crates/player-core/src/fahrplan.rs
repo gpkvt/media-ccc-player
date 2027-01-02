@@ -1,5 +1,6 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
+use crate::media::{MediaConference, MediaEvent};
 use chrono::{DateTime, FixedOffset, NaiveDate};
 use serde::Deserialize;
 
@@ -91,6 +92,8 @@ pub struct FahrplanEvent {
     pub event_type: String,
     #[serde(default)]
     pub guid: Option<String>,
+    #[serde(default)]
+    pub slug: Option<String>,
     #[serde(default)]
     pub start: Option<DateTime<FixedOffset>>,
     #[serde(default)]
@@ -292,6 +295,14 @@ fn normalize_legacy_schedule(mut value: serde_json::Value) -> Option<serde_json:
     schedule.insert("events".to_owned(), Value::Array(events));
     schedule.insert("persons".to_owned(), Value::Array(persons));
     Some(value)
+}
+
+/// The number of a talk in old slugs, such as "30C3_-_5605_-_en_-_saal_1_-_…".
+/// Schedule and archive use the same one.
+fn event_number(slug: &str) -> Option<&str> {
+    slug.split("_-_")
+        .nth(1)
+        .filter(|number| !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
 fn parse_legacy_duration(duration: &str) -> Option<i64> {
@@ -523,6 +534,53 @@ impl Fahrplan {
         }
     }
 
+    /// Completes the schedule with what the archive knows about its talks.
+    ///
+    /// Sessions without a GUID (all of 30C3) get that of their recording. Talks
+    /// that were recorded, but are not in the schedule, are added. At 36C3 and
+    /// 38C3 these are the talks on the stages of the assemblies.
+    pub fn add_recordings(&mut self, media: &MediaConference) {
+        let numbers: HashMap<&str, &str> = media
+            .events
+            .iter()
+            .filter_map(|event| {
+                Some((
+                    event_number(event.slug.as_deref()?)?,
+                    event.guid.as_deref()?,
+                ))
+            })
+            .collect();
+        for event in &mut self.schedule.events {
+            if event.guid.is_none() {
+                event.guid = event
+                    .slug
+                    .as_deref()
+                    .and_then(event_number)
+                    .and_then(|number| numbers.get(number))
+                    .map(|guid| (*guid).to_owned());
+            }
+        }
+
+        let scheduled: HashSet<&str> = self
+            .schedule
+            .events
+            .iter()
+            .filter_map(|event| event.guid.as_deref())
+            .collect();
+        let missing: Vec<_> = media
+            .events
+            .iter()
+            .filter(|event| {
+                event
+                    .guid
+                    .as_deref()
+                    .is_some_and(|guid| !scheduled.contains(guid))
+            })
+            .map(MediaEvent::to_schedule_event)
+            .collect();
+        self.schedule.events.extend(missing);
+    }
+
     /// Groups every session by conference day, in chronological order.
     ///
     /// A session after midnight belongs to the conference day that is still
@@ -741,6 +799,61 @@ mod tests {
 
         assert_eq!(schedule.schedule.conference.acronym, "");
         assert_eq!(schedule.schedule.events[0].participants[0].name, "Speaker");
+    }
+
+    #[test]
+    fn completes_sessions_with_recordings() {
+        let mut schedule = Fahrplan::from_json(
+            &serde_json::json!({"schedule": {"conference": {
+                "title": "30C3",
+                "days": [{
+                    "index": 0,
+                    "date": "2013-12-27",
+                    "day_start": "2013-12-27T10:00:00+01:00",
+                    "day_end": "2013-12-28T05:00:00+01:00",
+                    "rooms": {"Saal 1": [
+                        {"title": "Opening Event", "slug": "30C3_-_5605_-_en_-_saal_1"},
+                        {"title": "Not recorded", "slug": "30C3_-_5606_-_en_-_saal_1"},
+                        {"title": "With GUID", "guid": "own", "slug": "30C3_-_5607_-_en"}
+                    ]}
+                }]
+            }}})
+            .to_string(),
+        )
+        .unwrap();
+        let recording = |guid: &str, slug: &str, title: &str| MediaEvent {
+            guid: Some(guid.to_owned()),
+            slug: Some(slug.to_owned()),
+            title: Some(title.to_owned()),
+            ..MediaEvent::default()
+        };
+        let media = MediaConference {
+            events: vec![
+                recording("opening", "30C3_-_5605_-_en_-_saal_1", "30C3 Opening Event"),
+                recording("own", "30c3-with-guid", "With GUID"),
+                recording("other-stage", "30c3-not-recorded", "Not recorded"),
+            ],
+            ..MediaConference::default()
+        };
+
+        schedule.add_recordings(&media);
+
+        let events: Vec<_> = schedule
+            .schedule
+            .events
+            .iter()
+            .map(|event| (event.title.as_str(), event.guid.as_deref()))
+            .collect();
+        assert_eq!(
+            events,
+            [
+                ("Opening Event", Some("opening")),
+                // The same title alone does not link a recording.
+                ("Not recorded", None),
+                ("With GUID", Some("own")),
+                ("Not recorded", Some("other-stage")),
+            ]
+        );
     }
 
     #[test]

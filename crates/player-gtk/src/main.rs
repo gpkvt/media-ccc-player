@@ -428,6 +428,8 @@ fn load_recordings(acronym: String, schedule_problem: Option<String>, view: Conf
             Ok(catalogue) => {
                 if schedule_problem.is_some() {
                     *view.schedule.borrow_mut() = Some(catalogue.conference.to_fahrplan(&acronym));
+                } else if let Some(fahrplan) = view.schedule.borrow_mut().as_mut() {
+                    fahrplan.add_recordings(&catalogue.conference);
                 }
                 if let Some(fahrplan) = view.schedule.borrow().as_ref() {
                     let available = fahrplan

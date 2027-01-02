@@ -266,7 +266,12 @@ impl Programme {
         });
 
         let (schedule, recordings_only) = match (schedule, &media) {
-            (Ok(schedule), _) => (schedule, false),
+            (Ok(mut schedule), media) => {
+                if let Ok(media) = media {
+                    schedule.add_recordings(media);
+                }
+                (schedule, false)
+            }
             (Err(_), Ok(media)) => (media.to_fahrplan(acronym), true),
             (Err(schedule), Err(media)) => {
                 return Err(PlayerError::load(format!(
