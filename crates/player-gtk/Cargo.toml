@@ -3,9 +3,29 @@ name = "player-gtk"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+description = "Player for videos from RSS feeds, media.ccc.de and Gronkh.tv"
 
 [dependencies]
 gtk = { package = "gtk4", version = "0.9" }
 player-core = { path = "../player-core" }
 serde.workspace = true
 serde_json.workspace = true
+
+# Build the package with `make deb`.
+[package.metadata.deb]
+name = "rss-feed-video-player"
+maintainer = "gpkvt <gpkvt@users.noreply.github.com>"
+copyright = "gpkvt"
+section = "video"
+extended-description = """\
+Plays videos from RSS, Atom and JSON feeds, the recordings of the Chaos \
+Communication Congresses on media.ccc.de, and the streams of Gronkh.tv. \
+Remembers how far each video was watched."""
+# GTK loads its player and the codecs at run time, so they cannot be detected.
+depends = ["$auto", "libgtk-4-media-gstreamer", "gstreamer1.0-plugins-good", "gstreamer1.0-plugins-bad", "gstreamer1.0-libav"]
+assets = [
+    ["target/release/player-gtk", "usr/bin/rss-feed-video-player", "755"],
+    ["../../packaging/linux/org.gpkvt.RssFeedVideoPlayer.desktop", "usr/share/applications/", "644"],
+    # The icon of the Android app.
+    ["../../android/app/src/main/res/drawable-nodpi/icon.png", "usr/share/icons/hicolor/512x512/apps/org.gpkvt.RssFeedVideoPlayer.png", "644"],
+]

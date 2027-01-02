@@ -18,6 +18,10 @@ run: ## Run the GTK app
 build: ## Build all crates in release mode
 	cargo build --workspace --release --locked
 
+.PHONY: deb
+deb: ## Build a Debian package of the GTK app (needs cargo-deb)
+	cargo deb --locked --package player-gtk
+
 .PHONY: fmt
 fmt: ## Format the Rust code
 	cargo fmt --all
@@ -41,6 +45,10 @@ android-check: ## Run the tests and lint of the Android TV app
 .PHONY: android-build
 android-build: ## Build a debug APK of the Android TV app
 	$(GRADLE) $(GRADLE_FLAGS) :app:assembleDebug
+
+.PHONY: android-release
+android-release: ## Build a release APK, see android/README.md for its signature
+	$(GRADLE) $(GRADLE_FLAGS) --no-configuration-cache :app:assembleRelease
 
 .PHONY: android-install
 android-install: ## Install the Android TV app on the connected device

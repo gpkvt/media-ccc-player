@@ -60,8 +60,29 @@ x86, for which the app has no library.
 
 ## Release
 
-`./gradlew :app:assembleRelease` creates an unsigned APK. Sign it with
-`apksigner` and a key that is kept outside the repository.
+Create a key once. Keep the file and its password safe and outside the
+repository: without them, a new version cannot replace an installed one.
+
+```sh
+keytool -genkeypair -keystore ~/rss-feed-video-player.jks -alias player \
+  -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Then build from the root of the repository. `read` waits for the password and
+does not show it.
+
+```sh
+export ANDROID_KEYSTORE=~/rss-feed-video-player.jks ANDROID_KEY_ALIAS=player
+read -rs ANDROID_KEYSTORE_PASSWORD
+export ANDROID_KEYSTORE_PASSWORD
+make android-release
+```
+
+The APK is in `android/app/build/outputs/apk/release`. Without
+`ANDROID_KEYSTORE`, it is not signed and cannot be installed.
+
+A debug APK has another signature. Uninstall it first, which also deletes its
+watch progress.
 
 ## Test
 
