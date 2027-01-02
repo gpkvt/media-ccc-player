@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=RSS Feed Video Player
+Comment=Watch videos from RSS feeds, media.ccc.de and Gronkh.tv
+Exec=rss-feed-video-player
+Icon=org.gpkvt.RssFeedVideoPlayer
+Categories=AudioVideo;Video;Player;GTK;
+Keywords=Podcast;Congress;CCC;Fahrplan;Gronkh;
+StartupNotify=true
