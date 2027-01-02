@@ -16,6 +16,7 @@ serde_json.workspace = true
 name = "rss-feed-video-player"
 maintainer = "gpkvt <gpkvt@users.noreply.github.com>"
 copyright = "gpkvt"
+license-file = ["../../LICENSE", "0"]
 section = "video"
 extended-description = """\
 Plays videos from RSS, Atom and JSON feeds, the recordings of the Chaos \
