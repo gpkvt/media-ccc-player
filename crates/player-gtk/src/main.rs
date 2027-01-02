@@ -66,7 +66,13 @@ fn build_ui(app: &gtk::Application, history: &Rc<WatchHistory>, feeds: &Rc<FeedS
     root.append(&heading);
 
     let archive_selector = gtk::DropDown::from_strings(&["Loading congress archive…"]);
-    root.append(&archive_selector);
+    archive_selector.set_hexpand(true);
+    let reload = gtk::Button::from_icon_name("view-refresh-symbolic");
+    reload.set_tooltip_text(Some("Reload the archive and this congress"));
+    let selection = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    selection.append(&archive_selector);
+    selection.append(&reload);
+    root.append(&selection);
 
     let search = gtk::SearchEntry::new();
     search.set_placeholder_text(Some("Search talks, speakers, tracks and rooms"));
@@ -117,7 +123,6 @@ fn build_ui(app: &gtk::Application, history: &Rc<WatchHistory>, feeds: &Rc<FeedS
     let media: Rc<RefCell<Option<MediaCatalogue>>> = Rc::default();
     let visible_events: Rc<RefCell<Vec<Option<usize>>>> = Rc::default();
     let progress = ProgressBars::new(history);
-    let archive_generation = Rc::new(Cell::new(0_u64));
 
     let search_schedule = Rc::clone(&schedule);
     let search_media = Rc::clone(&media);
@@ -175,127 +180,130 @@ fn build_ui(app: &gtk::Application, history: &Rc<WatchHistory>, feeds: &Rc<FeedS
         );
     });
 
-    let archive_result: ArchiveResult = Arc::new(Mutex::new(None));
-    let archive_worker = Arc::clone(&archive_result);
-    thread::spawn(move || {
-        let fetched = MediaClient::new()
-            .fetch_conferences()
-            .map_err(|error| error.to_string());
-        *archive_worker
-            .lock()
-            .expect("archive result mutex poisoned") = Some(fetched);
+    let archive = Rc::new(Archive {
+        selector: archive_selector,
+        conferences: RefCell::default(),
+        view: ConferenceView {
+            status,
+            list,
+            search,
+            schedule,
+            media,
+            visible_events,
+            progress,
+            generation: Rc::default(),
+            request_generation: 0,
+        },
     });
+    archive.load();
 
-    let archive_selector_poll = archive_selector.clone();
-    let archive_status = status.clone();
-    let archive_list = list.clone();
-    let archive_search = search.clone();
-    let archive_schedule = Rc::clone(&schedule);
-    let archive_media = Rc::clone(&media);
-    let archive_visible = Rc::clone(&visible_events);
-    let archive_progress = Rc::clone(&progress);
-    gtk::glib::timeout_add_local(Duration::from_millis(100), move || {
-        let fetched = archive_result
-            .lock()
-            .expect("archive result mutex poisoned")
-            .take();
-        let Some(fetched) = fetched else {
-            return gtk::glib::ControlFlow::Continue;
-        };
+    let selected = Rc::downgrade(&archive);
+    archive.selector.connect_selected_notify(move |_| {
+        if let Some(archive) = selected.upgrade() {
+            archive.load_selected();
+        }
+    });
+    reload.connect_clicked(move |_| archive.load());
+}
 
-        match fetched {
-            Ok(conferences) => {
-                let conferences: Vec<_> = conferences
-                    .into_iter()
-                    .filter(ConferenceSummary::is_congress)
-                    .collect();
-                if conferences.is_empty() {
-                    archive_status.set_text("The conference archive is empty.");
-                    return gtk::glib::ControlFlow::Break;
-                }
+/// The congresses to choose from, and the one that is shown.
+struct Archive {
+    selector: gtk::DropDown,
+    conferences: RefCell<Vec<ConferenceSummary>>,
+    view: ConferenceView,
+}
 
-                let labels: Vec<String> = conferences
-                    .iter()
-                    .map(ConferenceSummary::display_label)
-                    .collect();
-                let label_refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-                archive_selector_poll.set_model(Some(&gtk::StringList::new(&label_refs)));
-                archive_selector_poll.set_selected(u32::MAX);
+impl Archive {
+    /// Loads the list of congresses, and then the selected one again.
+    fn load(self: &Rc<Self>) {
+        let view = self.view.next_request();
+        view.status.set_text("Loading congress archive…");
 
-                let selected_conferences = Rc::new(conferences);
-                let selector_conferences = Rc::clone(&selected_conferences);
-                let selected_status = archive_status.clone();
-                let selected_list = archive_list.clone();
-                let selected_search = archive_search.clone();
-                let selected_schedule = Rc::clone(&archive_schedule);
-                let selected_media = Rc::clone(&archive_media);
-                let selected_visible = Rc::clone(&archive_visible);
-                let selected_progress = Rc::clone(&archive_progress);
-                let selected_generation = Rc::clone(&archive_generation);
-                archive_selector_poll.connect_selected_notify(move |selector| {
-                    let index = selector.selected() as usize;
-                    let Some(conference) = selector_conferences.get(index) else {
-                        return;
-                    };
+        let result: ArchiveResult = Arc::default();
+        let worker_result = Arc::clone(&result);
+        thread::spawn(move || {
+            let fetched = MediaClient::new()
+                .fetch_conferences()
+                .map_err(|error| error.to_string());
+            *worker_result.lock().expect("archive result mutex poisoned") = Some(fetched);
+        });
 
-                    if selected_schedule.borrow().as_ref().is_some_and(|loaded| {
-                        loaded
-                            .schedule
-                            .conference
-                            .acronym
-                            .eq_ignore_ascii_case(&conference.acronym)
-                    }) {
-                        return;
-                    }
+        let archive = Rc::downgrade(self);
+        gtk::glib::timeout_add_local(Duration::from_millis(100), move || {
+            let Some(archive) = archive.upgrade().filter(|_| !view.is_stale()) else {
+                return gtk::glib::ControlFlow::Break;
+            };
+            let fetched = result.lock().expect("archive result mutex poisoned").take();
+            let Some(fetched) = fetched else {
+                return gtk::glib::ControlFlow::Continue;
+            };
 
-                    selected_generation.set(selected_generation.get().wrapping_add(1));
-                    let request_generation = selected_generation.get();
-
-                    *selected_schedule.borrow_mut() = None;
-                    *selected_media.borrow_mut() = None;
-                    selected_visible.borrow_mut().clear();
-                    while let Some(child) = selected_list.first_child() {
-                        selected_list.remove(&child);
-                    }
-
-                    load_archive_conference(
-                        conference.acronym.clone(),
-                        conference.schedule_url_candidates(),
-                        ConferenceView {
-                            status: selected_status.clone(),
-                            list: selected_list.clone(),
-                            search: selected_search.clone(),
-                            schedule: Rc::clone(&selected_schedule),
-                            media: Rc::clone(&selected_media),
-                            visible_events: Rc::clone(&selected_visible),
-                            progress: Rc::clone(&selected_progress),
-                            generation: Rc::clone(&selected_generation),
-                            request_generation,
-                        },
-                    );
-                });
-
-                if let Some(current) = archive_schedule.borrow().as_ref() {
-                    if let Some(index) = selected_conferences.iter().position(|conference| {
-                        conference
-                            .acronym
-                            .eq_ignore_ascii_case(&current.schedule.conference.acronym)
-                    }) {
-                        archive_selector_poll.set_selected(index as u32);
-                    } else {
-                        archive_selector_poll.set_selected(0);
-                    }
-                } else {
-                    archive_selector_poll.set_selected(0);
-                }
+            match fetched {
+                Ok(conferences) => archive.show(conferences),
+                Err(error) => view
+                    .status
+                    .set_text(&format!("Could not load congress archive: {error}")),
             }
-            Err(error) => {
-                archive_status.set_text(&format!("Could not load congress archive: {error}"));
-            }
+            gtk::glib::ControlFlow::Break
+        });
+    }
+
+    fn show(&self, conferences: Vec<ConferenceSummary>) {
+        let conferences: Vec<_> = conferences
+            .into_iter()
+            .filter(ConferenceSummary::is_congress)
+            .collect();
+        if conferences.is_empty() {
+            self.view
+                .status
+                .set_text("The conference archive is empty.");
+            return;
         }
 
-        gtk::glib::ControlFlow::Break
-    });
+        // A new congress moves the others down.
+        let selected = self.selected().map(|conference| conference.acronym);
+        let index = conferences
+            .iter()
+            .position(|conference| Some(&conference.acronym) == selected.as_ref())
+            .unwrap_or(0);
+
+        let labels: Vec<String> = conferences
+            .iter()
+            .map(ConferenceSummary::display_label)
+            .collect();
+        let label_refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+        // Nothing is loaded while the list is empty.
+        self.conferences.borrow_mut().clear();
+        self.selector
+            .set_model(Some(&gtk::StringList::new(&label_refs)));
+        self.selector.set_selected(gtk::INVALID_LIST_POSITION);
+        self.conferences.replace(conferences);
+        self.selector.set_selected(index as u32);
+    }
+
+    fn selected(&self) -> Option<ConferenceSummary> {
+        let index = self.selector.selected() as usize;
+        self.conferences.borrow().get(index).cloned()
+    }
+
+    fn load_selected(&self) {
+        let Some(conference) = self.selected() else {
+            return;
+        };
+
+        let view = self.view.next_request();
+        view.schedule.replace(None);
+        view.media.replace(None);
+        view.visible_events.borrow_mut().clear();
+        while let Some(child) = view.list.first_child() {
+            view.list.remove(&child);
+        }
+        load_archive_conference(
+            conference.acronym.clone(),
+            conference.schedule_url_candidates(),
+            view,
+        );
+    }
 }
 
 /// The widgets and state that one conference selection loads into.
@@ -313,6 +321,16 @@ struct ConferenceView {
 }
 
 impl ConferenceView {
+    /// Returns a view for a new request, which replaces any pending one.
+    fn next_request(&self) -> Self {
+        let request_generation = self.generation.get() + 1;
+        self.generation.set(request_generation);
+        Self {
+            request_generation,
+            ..self.clone()
+        }
+    }
+
     /// A newer selection makes this one's pending results obsolete.
     fn is_stale(&self) -> bool {
         self.generation.get() != self.request_generation
