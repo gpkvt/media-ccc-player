@@ -37,7 +37,13 @@ pub fn build(window: &gtk::Window, history: &Rc<WatchHistory>) -> gtk::Box {
 
     let search = gtk::SearchEntry::new();
     search.set_placeholder_text(Some("Search streams"));
-    root.append(&search);
+    search.set_hexpand(true);
+    let reload = gtk::Button::from_icon_name("view-refresh-symbolic");
+    reload.set_tooltip_text(Some("Reload the streams"));
+    let header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    header.append(&search);
+    header.append(&reload);
+    root.append(&header);
 
     let status = gtk::Label::new(None);
     status.set_xalign(0.0);
@@ -84,6 +90,13 @@ pub fn build(window: &gtk::Window, history: &Rc<WatchHistory>) -> gtk::Box {
     let searched = Rc::downgrade(&streams);
     streams.search.connect_search_changed(move |_| {
         if let Some(streams) = searched.upgrade() {
+            streams.load(1);
+        }
+    });
+
+    let reloaded = Rc::downgrade(&streams);
+    reload.connect_clicked(move |_| {
+        if let Some(streams) = reloaded.upgrade() {
             streams.load(1);
         }
     });
