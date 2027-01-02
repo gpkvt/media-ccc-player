@@ -88,7 +88,7 @@ mod tests {
 
     impl TestFile {
         fn new(name: &str) -> Self {
-            let directory = format!("media-ccc-player-{name}-{}", std::process::id());
+            let directory = format!("rss-feed-video-player-{name}-{}", std::process::id());
             Self(std::env::temp_dir().join(directory))
         }
 

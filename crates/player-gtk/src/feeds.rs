@@ -74,8 +74,10 @@ mod tests {
 
     #[test]
     fn keeps_feeds_after_a_restart() {
-        let directory =
-            std::env::temp_dir().join(format!("media-ccc-feeds-{}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!(
+            "rss-feed-video-player-feeds-{}",
+            std::process::id()
+        ));
         let path = directory.join("feeds.json");
 
         let store = FeedStore::load(path.clone());

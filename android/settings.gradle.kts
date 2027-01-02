@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "media-ccc-player"
+rootProject.name = "rss-feed-video-player"
 include(":app")
