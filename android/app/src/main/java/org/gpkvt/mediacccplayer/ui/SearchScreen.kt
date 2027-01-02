@@ -41,6 +41,9 @@ import org.gpkvt.mediacccplayer.LoadedCongress
 import org.gpkvt.mediacccplayer.PlayerViewModel
 import org.gpkvt.mediacccplayer.R
 
+/** Nobody steps through more with a remote. */
+private const val MAX_RESULTS = 200
+
 @Composable
 fun TalkSearch(loaded: LoadedCongress, model: PlayerViewModel) {
     SearchScreen(stringResource(R.string.search_hint, loaded.title)) { query ->
@@ -61,12 +64,21 @@ fun StreamSearch(model: PlayerViewModel) {
 }
 
 @Composable
+fun FeedSearch(model: PlayerViewModel) {
+    SearchScreen(stringResource(R.string.search_feeds_hint)) { query ->
+        val videos = withContext(Dispatchers.Default) {
+            model.feeds.search(query).take(MAX_RESULTS)
+        }
+        Load.Ready(videos.map { feedVideoCard(it, model) })
+    }
+}
+
+@Composable
 private fun SearchScreen(hint: String, search: suspend (String) -> Load<List<CardItem>>) {
     val focus = rememberFocusMemory("query")
     var query by rememberSaveable { mutableStateOf("") }
     var results by remember { mutableStateOf<Load<List<CardItem>>?>(null) }
     var searched by rememberSaveable { mutableStateOf("") }
-    var fieldFocused by remember { mutableStateOf(false) }
 
     LaunchedEffect(query) {
         if (query.isBlank()) {
@@ -84,54 +96,14 @@ private fun SearchScreen(hint: String, search: suspend (String) -> Load<List<Car
     }
 
     Column(Modifier.fillMaxSize()) {
-        val shape = RoundedCornerShape(8.dp)
-        BasicTextField(
+        QueryField(
             value = query,
             onValueChange = { query = it },
-            modifier = Modifier
-                .padding(start = OverscanHorizontal, top = OverscanVertical, end = OverscanHorizontal)
-                .fillMaxWidth()
-                // The field would otherwise keep the focus and only move its cursor.
-                .onPreviewKeyEvent {
-                    if (it.key != Key.DirectionDown) return@onPreviewKeyEvent false
-                    if (it.type == KeyEventType.KeyDown) goToResults()
-                    true
-                }
-                .onFocusChanged { fieldFocused = it.isFocused }
-                .remembersFocus(focus, "query")
-                .testTag("query"),
-            singleLine = true,
-            textStyle = MaterialTheme.typography.titleLarge
-                .copy(color = MaterialTheme.colorScheme.onSurface),
-            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(
-                onSearch = {
-                    defaultKeyboardAction(ImeAction.Done)
-                    goToResults()
-                },
-            ),
-            decorationBox = { field ->
-                Box(
-                    Modifier
-                        .background(MaterialTheme.colorScheme.surfaceVariant, shape)
-                        .border(
-                            2.dp,
-                            if (fieldFocused) MaterialTheme.colorScheme.primary else Color.Transparent,
-                            shape,
-                        )
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                ) {
-                    if (query.isEmpty()) {
-                        Text(
-                            hint,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    field()
-                }
-            },
+            hint = hint,
+            focus = focus,
+            key = "query",
+            onDown = goToResults,
+            onDone = goToResults,
         )
 
         when (val current = results) {
@@ -151,4 +123,67 @@ private fun SearchScreen(hint: String, search: suspend (String) -> Load<List<Car
             }
         }
     }
+}
+
+/** A line of text at the top of a screen. [key] is also its test tag. */
+@Composable
+fun QueryField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    hint: String,
+    focus: FocusMemory,
+    key: String,
+    onDown: () -> Unit,
+    onDone: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(8.dp)
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = Modifier
+            .padding(start = OverscanHorizontal, top = OverscanVertical, end = OverscanHorizontal)
+            .fillMaxWidth()
+            // The field would otherwise keep the focus and only move its cursor.
+            .onPreviewKeyEvent {
+                if (it.key != Key.DirectionDown) return@onPreviewKeyEvent false
+                if (it.type == KeyEventType.KeyDown) onDown()
+                true
+            }
+            .onFocusChanged { focused = it.isFocused }
+            .remembersFocus(focus, key)
+            .testTag(key),
+        singleLine = true,
+        textStyle = MaterialTheme.typography.titleLarge
+            .copy(color = MaterialTheme.colorScheme.onSurface),
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(
+            onSearch = {
+                defaultKeyboardAction(ImeAction.Done)
+                onDone()
+            },
+        ),
+        decorationBox = { field ->
+            Box(
+                Modifier
+                    .background(MaterialTheme.colorScheme.surfaceVariant, shape)
+                    .border(
+                        2.dp,
+                        if (focused) MaterialTheme.colorScheme.primary else Color.Transparent,
+                        shape,
+                    )
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                if (value.isEmpty()) {
+                    Text(
+                        hint,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                field()
+            }
+        },
+    )
 }

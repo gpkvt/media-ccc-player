@@ -37,6 +37,9 @@ class LoadedCongress(
     val recordingsUnavailable: Boolean,
 )
 
+/** What the sidebar offers. */
+enum class Source { GRONKH, FEEDS, CONGRESS }
+
 sealed interface Screen {
     data object Home : Screen
 
@@ -44,6 +47,10 @@ sealed interface Screen {
     data object Search : Screen
 
     data class StreamDetails(val stream: Stream) : Screen
+
+    data class FeedVideoDetails(val entry: FeedEntry) : Screen
+
+    data object AddFeed : Screen
 
     data class Details(val talkId: UInt) : Screen
 
@@ -60,6 +67,9 @@ sealed interface Screen {
 }
 
 private const val ONLY_RECORDED = "only_recorded"
+private const val SOURCE = "source"
+
+/** Only read, as older versions had just these two sources. */
 private const val GRONKH_SELECTED = "gronkh_selected"
 
 class PlayerViewModel(private val player: PlayerApplication) : ViewModel() {
@@ -71,12 +81,11 @@ class PlayerViewModel(private val player: PlayerApplication) : ViewModel() {
     var selectedCongress: Congress? by mutableStateOf(null)
         private set
 
-    /** gronkh.tv is selected instead of a congress. The choice is remembered. */
-    var gronkhSelected: Boolean by mutableStateOf(
-        player.settings.getBoolean(GRONKH_SELECTED, false),
-    )
+    /** The choice is remembered. */
+    var source: Source by mutableStateOf(storedSource())
         private set
     val streams = StreamArchive(viewModelScope, backend)
+    val feeds = FeedLibrary(viewModelScope, backend, player.savedFeeds)
 
     var loaded: Load<LoadedCongress> by mutableStateOf(Load.Loading)
         private set
@@ -95,7 +104,11 @@ class PlayerViewModel(private val player: PlayerApplication) : ViewModel() {
 
     init {
         loadCongresses()
-        if (gronkhSelected) selectGronkh()
+        when (source) {
+            Source.GRONKH -> selectGronkh()
+            Source.FEEDS -> selectFeeds()
+            Source.CONGRESS -> Unit
+        }
     }
 
     fun loadCongresses() {
@@ -103,18 +116,15 @@ class PlayerViewModel(private val player: PlayerApplication) : ViewModel() {
         viewModelScope.launch {
             congresses = load { backend.congresses() }
             val newest = (congresses as? Load.Ready)?.value?.firstOrNull()
-            if (newest != null && !gronkhSelected) selectCongress(newest)
+            if (newest != null && source == Source.CONGRESS) selectCongress(newest)
         }
     }
 
     /** Replaces a selection that is still loading, so its result is never shown. */
     fun selectCongress(congress: Congress) {
         val current = (loaded as? Load.Ready)?.value
-        if (current?.congress == congress) {
-            selectGronkh(false)
-            return
-        }
-        selectGronkh(false)
+        select(Source.CONGRESS)
+        if (current?.congress == congress) return
         congressJob?.cancel()
         selectedCongress = congress
         loaded = Load.Loading
@@ -134,13 +144,24 @@ class PlayerViewModel(private val player: PlayerApplication) : ViewModel() {
     }
 
     fun selectGronkh() {
-        selectGronkh(true)
+        select(Source.GRONKH)
         if (streams.streams.isEmpty()) streams.loadMore()
     }
 
-    private fun selectGronkh(selected: Boolean) {
-        gronkhSelected = selected
-        player.settings.edit { putBoolean(GRONKH_SELECTED, selected) }
+    fun selectFeeds() {
+        select(Source.FEEDS)
+        feeds.load()
+    }
+
+    private fun select(selected: Source) {
+        source = selected
+        player.settings.edit { putString(SOURCE, selected.name) }
+    }
+
+    private fun storedSource(): Source {
+        val name = player.settings.getString(SOURCE, null)
+        return Source.entries.find { it.name == name }
+            ?: if (player.settings.getBoolean(GRONKH_SELECTED, false)) Source.GRONKH else Source.CONGRESS
     }
 
     suspend fun searchStreams(query: String): Load<List<Stream>> =

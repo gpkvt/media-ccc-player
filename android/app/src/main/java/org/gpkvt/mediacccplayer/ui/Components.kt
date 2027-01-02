@@ -35,6 +35,7 @@ import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import org.gpkvt.mediacccplayer.FeedEntry
 import org.gpkvt.mediacccplayer.PlayerViewModel
 import org.gpkvt.mediacccplayer.R
 import org.gpkvt.mediacccplayer.Screen
@@ -60,6 +61,8 @@ fun talkKey(talk: Talk) = "talk:${talk.id}"
 
 fun streamKey(stream: Stream) = "stream:${stream.id}"
 
+fun feedVideoKey(entry: FeedEntry) = "video:${entry.key}"
+
 fun talkCard(talk: Talk, model: PlayerViewModel) = CardItem(
     key = talkKey(talk),
     title = talk.title,
@@ -81,6 +84,19 @@ fun streamCard(stream: Stream, model: PlayerViewModel) = CardItem(
     imageUrl = stream.thumbnailUrl,
     watched = model.history.fraction(stream.id),
     onOpen = { model.open(Screen.StreamDetails(stream)) },
+)
+
+fun feedVideoCard(entry: FeedEntry, model: PlayerViewModel) = CardItem(
+    key = feedVideoKey(entry),
+    title = entry.video.title,
+    line1 = listOfNotNull(
+        entry.video.date?.let(::formatDate),
+        entry.video.durationMs.takeIf { it > 0 }?.let(::formatTime),
+    ).joinToString(" · "),
+    line2 = entry.feed.title,
+    imageUrl = entry.video.thumbnailUrl,
+    watched = model.history.fraction(entry.key),
+    onOpen = { model.open(Screen.FeedVideoDetails(entry)) },
 )
 
 @Composable

@@ -5,19 +5,27 @@ remote. Archive, Fahrplan and recording logic come from `player-core`, through
 the UniFFI bindings in `crates/player-ffi`. Only UI, playback (Media3) and
 storage of the watch progress are Kotlin.
 
-The sidebar lists the two sources:
+The sidebar lists the sources:
 
 - **media.ccc.de**: one entry per congress, with its Fahrplan.
 - **Gronkh.tv**: all streams, newest first, with their chapters. The site has no
   documented API, so the app uses the one of its web player. It may change
   without notice.
+- **Feeds**: the videos of any number of RSS, Atom or JSON feeds.
+
+To add a feed without typing on the TV, open **Feeds > Add feed** and send the
+address from a computer:
+
+```sh
+adb shell input text api.media.ccc.de/podcast-hq.xml
+```
 
 ## Remote control
 
 | Where | Key | Action |
 | --- | --- | --- |
 | Lists | Arrows, OK | Move, open |
-| Talk list, streams | Back | Go back up; press again to leave |
+| Talk list, streams, feeds | Back | Go back up; press again to leave |
 | Search | Down | Go from the input to the results |
 | Playback | OK, Play/Pause | Play or pause |
 | Playback | Left, Right, Rewind, Fast forward | Seek 10 seconds; hold to go faster |

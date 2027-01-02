@@ -20,6 +20,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -113,7 +116,7 @@ class RemoteNavigationTest {
         val gate = CountDownLatch(1)
         application.backend.gate = gate
         press(KeyEvent.KEYCODE_DPAD_CENTER)
-        repeat(2) { press(KeyEvent.KEYCODE_DPAD_UP) }
+        repeat(3) { press(KeyEvent.KEYCODE_DPAD_UP) }
         assertFocused("Gronkh.tv")
 
         gate.countDown()
@@ -241,7 +244,7 @@ class RemoteNavigationTest {
 
     private fun openGronkh() {
         press(KeyEvent.KEYCODE_DPAD_LEFT)
-        focus("Gronkh.tv", KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_UP)
+        focus("Gronkh.tv", *IntArray(3) { KeyEvent.KEYCODE_DPAD_UP })
         press(KeyEvent.KEYCODE_DPAD_CENTER)
         waitForFocus("Stream 0")
     }
@@ -305,6 +308,102 @@ class RemoteNavigationTest {
         }
         press(KeyEvent.KEYCODE_DPAD_DOWN)
         waitForFocus("Stream 29")
+    }
+
+    private fun openFeeds() {
+        press(KeyEvent.KEYCODE_DPAD_LEFT)
+        focus("Feeds", KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_UP)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+    }
+
+    /** From any place where "Add feed" has the focus. */
+    private fun addFeed(name: String) {
+        waitForFocus("Add feed")
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.onNodeWithTag("address").assertIsFocused().performTextInput("example.com/$name")
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        waitForFocus("Add feed")
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitForFocus("$name 0")
+    }
+
+    /** From the grid, by way of the chips. */
+    private fun goToTitleBar() {
+        press(KeyEvent.KEYCODE_BACK)
+        press(KeyEvent.KEYCODE_DPAD_UP)
+    }
+
+    @Test
+    fun addsListsAndRemovesFeeds() {
+        openFeeds()
+        addFeed("alpha")
+        goToTitleBar()
+        focus("Add feed", *IntArray(4) { KeyEvent.KEYCODE_DPAD_LEFT })
+        addFeed("beta")
+        assertEquals(listOf("Feed alpha", "Feed beta"), savedTitles())
+
+        press(KeyEvent.KEYCODE_BACK)
+        waitForFocus("Feed beta")
+        press(KeyEvent.KEYCODE_DPAD_UP)
+        focus("Remove", *IntArray(4) { KeyEvent.KEYCODE_DPAD_RIGHT })
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertFocused("Really remove?")
+        assertEquals(2, savedTitles().size)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitForFocus("All feeds")
+        assertEquals(listOf("Feed alpha"), savedTitles())
+        compose.onNodeWithText("alpha 0").assertIsDisplayed()
+    }
+
+    @Test
+    fun feedVideosLoadWhileScrollingAndOpen() {
+        openFeeds()
+        addFeed("alpha")
+        repeat(30) { press(KeyEvent.KEYCODE_DPAD_DOWN) }
+        waitForFocus("alpha 90")
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitForFocus("Play")
+        compose.onNodeWithText("About alpha 90.").assertIsDisplayed()
+        press(KeyEvent.KEYCODE_BACK)
+        waitForFocus("alpha 90")
+    }
+
+    @Test
+    fun explainsWhyAFeedWasNotAdded() {
+        openFeeds()
+        waitForFocus("Add feed")
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        application.backend.failing = true
+        compose.onNodeWithTag("address").assertIsFocused().performTextInput("example.com/x")
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasText("Could not add the feed: offline."))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        assertFocused("Add feed")
+        assertTrue(savedTitles().isEmpty())
+    }
+
+    @Test
+    fun searchesFeeds() {
+        openFeeds()
+        addFeed("alpha")
+        goToTitleBar()
+        focus("Search", *IntArray(4) { KeyEvent.KEYCODE_DPAD_RIGHT })
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.onNodeWithTag("query").assertIsFocused().performTextInput("alpha 149")
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasText("Feed alpha")).fetchSemanticsNodes().isNotEmpty()
+        }
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        waitForFocus("alpha 149")
+    }
+
+    /** As the next start of the app reads them. */
+    private fun savedTitles(): List<String> {
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        return FeedLibrary(scope, application.backend, application.savedFeeds).feeds.map { it.title }
     }
 
     private fun press(keyCode: Int) {

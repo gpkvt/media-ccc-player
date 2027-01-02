@@ -5,6 +5,8 @@ import org.gpkvt.mediacccplayer.core.Availability
 import org.gpkvt.mediacccplayer.core.Chapter
 import org.gpkvt.mediacccplayer.core.Congress
 import org.gpkvt.mediacccplayer.core.Day
+import org.gpkvt.mediacccplayer.core.Feed
+import org.gpkvt.mediacccplayer.core.FeedVideo
 import org.gpkvt.mediacccplayer.core.ProgrammeInterface
 import org.gpkvt.mediacccplayer.core.Recording
 import org.gpkvt.mediacccplayer.core.Speaker
@@ -59,6 +61,25 @@ class FakeBackend : Backend {
         }
         val found = all.filter { it.title.contains(query) }
         StreamPage(found.drop((page - 1) * 15).take(15), hasMore = found.size > page * 15)
+    }
+
+    /** Each feed has 150 videos with the same IDs as every other feed. */
+    override fun feed(address: String) = loading {
+        val name = address.substringAfterLast('/')
+        val videos = List(150) { index ->
+            FeedVideo(
+                id = "$index",
+                title = "$name $index",
+                published = 1_800_000_000L - index * 86_400L,
+                date = "2026-12-20",
+                durationMs = 60_000,
+                description = "About $name $index.",
+                thumbnailUrl = null,
+                url = "https://example.invalid/$index.mp4",
+                isHls = false,
+            )
+        }
+        Feed(url = "https://$address", title = "Feed $name", videos = videos)
     }
 
     override fun resumePosition(positionMs: Long, durationMs: Long) =
