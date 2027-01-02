@@ -18,6 +18,11 @@ val abis = providers.gradleProperty("abis").orNull?.split(',') ?: rustTargets.ke
 val cargoWorkspace: Directory = rootProject.layout.projectDirectory.dir("..")
 val minSdkVersion = 26
 
+/** Both apps have the version of the Cargo workspace. */
+val appVersion = providers.fileContents(cargoWorkspace.file("Cargo.toml")).asText.map { toml ->
+    Regex("""^version = "(\d+\.\d+\.\d+)"$""", RegexOption.MULTILINE).find(toml)!!.groupValues[1]
+}.get()
+
 android {
     namespace = "org.gpkvt.mediacccplayer"
     compileSdk {
@@ -31,8 +36,9 @@ android {
         applicationId = "org.gpkvt.mediacccplayer"
         minSdk = minSdkVersion
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 1
-        versionName = "0.1.0"
+        // 1.2.3 becomes 10203. Android refuses updates with a lower number.
+        versionCode = appVersion.split('.').fold(0) { code, part -> code * 100 + part.toInt() }
+        versionName = appVersion
         ndk { abiFilters += abis }
     }
 

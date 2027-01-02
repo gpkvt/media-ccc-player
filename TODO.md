@@ -132,8 +132,8 @@ This file is the implementation roadmap for the RSS Feed Video Player. Items are
   - `make deb` builds a Debian package, and `make android-release` an APK that is signed with a key outside the repository. Both are documented.
   - **Why:** a working development build is not yet a distributable application, and users need repeatable installation paths.
 
-- [ ] **Publish releases.**
-  - Raise the versions of both apps together, including `versionCode` on Android, keep a changelog, and attach the packages to a GitHub release.
+- [x] **Publish releases.**
+  - Both apps take their version from `Cargo.toml`. A workflow tests, builds and signs them, and prepares a draft release with the text of the changelog.
   - **Why:** users should not need to build the apps, and Android only installs an update if its version is not lower.
 
 ## 6. Quality, accessibility, and project documentation
