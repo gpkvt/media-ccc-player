@@ -31,7 +31,15 @@ cargo run --release --package player-gtk
 
 ### Install it
 
-To add the app to the application menu, build a package on Ubuntu 24.04, Pop!_OS 24.04 or newer and install it. `cargo install` is only needed once.
+To add the app to the application menu, install it for your account from the root of the repository:
+
+```sh
+make install
+```
+
+Run it again to update. It clears the terminal, pulls, builds and installs to `~/.local`, and restarts the app if it is running. `make install UPDATE=0` skips the pull, and `make uninstall` removes the app but keeps its data.
+
+To get a package instead, build one on Ubuntu 24.04, Pop!_OS 24.04 or newer and install it. `cargo install` is only needed once.
 
 ```sh
 cargo install cargo-deb --locked
