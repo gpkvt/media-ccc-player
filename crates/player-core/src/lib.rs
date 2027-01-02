@@ -1,6 +1,8 @@
 pub mod catalogue;
 pub use catalogue::{ScheduleMediaCatalogue, ScheduleMediaEvent, VodStatus};
 
+pub mod contributions;
+
 pub mod fahrplan;
 
 pub use fahrplan::{

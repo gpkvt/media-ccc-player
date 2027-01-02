@@ -47,6 +47,9 @@
     <string name="loading_recordings">Loading recordings…</string>
     <string name="no_recording_available">There is no released recording of this session.</string>
     <string name="talks_and_contributions">Talks and contributions</string>
+    <string name="searching_other_congresses">Searching other congresses…</string>
+    <string name="some_congresses_not_searched">Some congresses could not be searched.</string>
+    <string name="no_talks_elsewhere">No talks found at other congresses.</string>
 
     <string name="player_hint">◀ ▶ Seek · OK Play or pause · ▼ Options</string>
     <string name="player_paused">Paused</string>

@@ -2,6 +2,7 @@ package org.gpkvt.mediacccplayer
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
@@ -18,6 +19,7 @@ import org.gpkvt.mediacccplayer.core.Day
 import org.gpkvt.mediacccplayer.core.ProgrammeInterface
 import org.gpkvt.mediacccplayer.core.Recording
 import org.gpkvt.mediacccplayer.core.Stream
+import org.gpkvt.mediacccplayer.core.Talk
 
 sealed interface Load<out T> {
     data object Loading : Load<Nothing>
@@ -27,15 +29,28 @@ sealed interface Load<out T> {
     data class Ready<T>(val value: T) : Load<T>
 }
 
-/** A loaded congress. */
-class LoadedCongress(
+/** A congress whose talks can be opened. */
+open class OpenCongress(
     val congress: Congress,
     val programme: ProgrammeInterface,
-    val days: List<Day>,
     val title: String,
+)
+
+/** The selected congress. */
+class LoadedCongress(
+    congress: Congress,
+    programme: ProgrammeInterface,
+    title: String,
+    val days: List<Day>,
     val recordingsOnly: Boolean,
     val recordingsUnavailable: Boolean,
-)
+) : OpenCongress(congress, programme, title)
+
+/** Talks of a speaker at [congress], which is not the one of the profile. */
+class TalksElsewhere(val congress: OpenCongress, val talks: List<Talk>)
+
+/** [complete] tells whether every congress could be searched. */
+class SpeakerTalks(val congresses: List<TalksElsewhere>, val complete: Boolean)
 
 /** What the sidebar offers. */
 enum class Source { GRONKH, FEEDS, CONGRESS }
@@ -52,9 +67,9 @@ sealed interface Screen {
 
     data object AddFeed : Screen
 
-    data class Details(val talkId: UInt) : Screen
+    data class Details(val congress: OpenCongress, val talkId: UInt) : Screen
 
-    data class SpeakerProfile(val guid: String) : Screen
+    data class SpeakerProfile(val congress: OpenCongress, val guid: String) : Screen
 
     data class Playback(
         val guid: String,
@@ -98,6 +113,10 @@ class PlayerViewModel(private val player: PlayerApplication) : ViewModel() {
     private val stack = mutableStateListOf(0 to (Screen.Home as Screen))
     private var nextKey = 1
     private var congressJob: Job? = null
+
+    /** By programme and speaker. They stay, so that going back keeps the place. */
+    private val talksElsewhere =
+        mutableStateMapOf<Pair<ProgrammeInterface, String>, Load<SpeakerTalks>>()
 
     val current: Pair<Int, Screen> get() = stack.last()
     val isHome: Boolean get() = stack.size == 1
@@ -173,6 +192,32 @@ class PlayerViewModel(private val player: PlayerApplication) : ViewModel() {
     }
 
     suspend fun recordings(guid: String): Load<List<Recording>> = load { backend.recordings(guid) }
+
+    /** The talks of a speaker at other congresses, once [searchElsewhere] finds them. */
+    fun elsewhere(congress: OpenCongress, speaker: String): Load<SpeakerTalks> =
+        talksElsewhere[congress.programme to speaker] ?: Load.Loading
+
+    /** Searches again if the last search was not complete. */
+    fun searchElsewhere(congress: OpenCongress, speaker: String) {
+        val key = congress.programme to speaker
+        val known = talksElsewhere[key]
+        if (known == Load.Loading || known is Load.Ready && known.value.complete) return
+
+        val all = (congresses as? Load.Ready)?.value.orEmpty()
+        if (known !is Load.Ready) talksElsewhere[key] = Load.Loading
+        viewModelScope.launch {
+            talksElsewhere[key] = load {
+                val found = backend.contributions(congress.programme, speaker, all)
+                SpeakerTalks(
+                    found.congresses.map {
+                        val title = it.programme.title()
+                        TalksElsewhere(OpenCongress(it.congress, it.programme, title), it.talks)
+                    },
+                    found.complete,
+                )
+            }
+        }
+    }
 
     fun open(screen: Screen) {
         stack += nextKey++ to screen

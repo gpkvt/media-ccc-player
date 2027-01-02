@@ -72,6 +72,9 @@ struct Persons {
 
 #[derive(Deserialize)]
 struct Person {
+    /// The same at every congress with this format, but not at later ones.
+    #[serde(rename = "@id")]
+    id: u64,
     #[serde(default, rename = "$text")]
     name: String,
 }
@@ -139,7 +142,12 @@ impl Event {
             .persons
             .iter()
             .filter(|person| !person.name.is_empty())
-            .map(|person| json!({"name": person.name}))
+            .map(|person| {
+                json!({
+                    "guid": format!("pentabarf:{}", person.id),
+                    "name": person.name
+                })
+            })
             .collect();
 
         let mut event = json!({

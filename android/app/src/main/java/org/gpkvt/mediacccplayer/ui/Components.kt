@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -36,6 +37,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import org.gpkvt.mediacccplayer.FeedEntry
+import org.gpkvt.mediacccplayer.OpenCongress
 import org.gpkvt.mediacccplayer.PlayerViewModel
 import org.gpkvt.mediacccplayer.R
 import org.gpkvt.mediacccplayer.Screen
@@ -63,7 +65,7 @@ fun streamKey(stream: Stream) = "stream:${stream.id}"
 
 fun feedVideoKey(entry: FeedEntry) = "video:${entry.key}"
 
-fun talkCard(talk: Talk, model: PlayerViewModel) = CardItem(
+fun talkCard(talk: Talk, congress: OpenCongress, model: PlayerViewModel) = CardItem(
     key = talkKey(talk),
     title = talk.title,
     line1 = listOfNotNull(talk.time, talk.room).joinToString(" · "),
@@ -72,7 +74,7 @@ fun talkCard(talk: Talk, model: PlayerViewModel) = CardItem(
     imageUrl = talk.thumbnailUrl,
     recorded = talk.availability != Availability.NOT_RELEASED,
     watched = talk.guid?.let(model.history::fraction),
-    onOpen = { model.open(Screen.Details(talk.id)) },
+    onOpen = { model.open(Screen.Details(congress, talk.id)) },
 )
 
 fun streamCard(stream: Stream, model: PlayerViewModel) = CardItem(
@@ -106,6 +108,7 @@ fun CardGrid(
     modifier: Modifier = Modifier,
     columns: Int = 3,
     state: LazyGridState = rememberLazyGridState(),
+    more: LazyGridScope.() -> Unit = {},
 ) {
     LazyVerticalGrid(
         columns = GridCells.Fixed(columns),
@@ -121,9 +124,14 @@ fun CardGrid(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        items(cards, key = { it.key }) { card ->
-            VideoCard(card, Modifier.remembersFocus(focus, card.key))
-        }
+        cards(cards, focus)
+        more()
+    }
+}
+
+fun LazyGridScope.cards(cards: List<CardItem>, focus: FocusMemory) {
+    items(cards, key = { it.key }) { card ->
+        VideoCard(card, Modifier.remembersFocus(focus, card.key))
     }
 }
 

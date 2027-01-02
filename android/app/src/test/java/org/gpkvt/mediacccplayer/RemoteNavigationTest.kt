@@ -176,6 +176,22 @@ class RemoteNavigationTest {
     }
 
     @Test
+    fun opensATalkOfASpeakerAtAnotherCongress() {
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitForFocus("Play")
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitForFocus("Talk 0")
+        focus("39C3 talk 0", *IntArray(4) { KeyEvent.KEYCODE_DPAD_DOWN })
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitForFocus("Play")
+        compose.onNodeWithText("39C3 talk 0").assertIsDisplayed()
+
+        press(KeyEvent.KEYCODE_BACK)
+        waitForFocus("39C3 talk 0")
+    }
+
+    @Test
     fun talkWithoutRecordingFocusesItsSpeaker() {
         repeat(2) { press(KeyEvent.KEYCODE_DPAD_RIGHT) }
         press(KeyEvent.KEYCODE_DPAD_CENTER)

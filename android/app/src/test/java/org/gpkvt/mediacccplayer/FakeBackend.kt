@@ -38,6 +38,17 @@ class FakeBackend : Backend {
         FakeProgramme(congress.title)
     }
 
+    /** Everyone also gave two talks at the other congress. */
+    override fun contributions(
+        programme: ProgrammeInterface,
+        speaker: String,
+        congresses: List<Congress>,
+    ) = loading {
+        val other = congresses.first { it.title != programme.title() }
+        val talks = FakeProgramme(other.title, "${other.title} talk")
+        Contributions(listOf(Contribution(other, talks, talks.search("").take(2))), true)
+    }
+
     override fun recordings(guid: String) = loading {
         listOf(
             Recording("https://example.invalid/a.mp4", "video/mp4", false, listOf("deu", "eng"), 1920u, 1080u),
@@ -89,12 +100,12 @@ class FakeBackend : Backend {
         if (failing) throw IllegalStateException("offline") else block()
 }
 
-class FakeProgramme(private val name: String) : ProgrammeInterface {
+class FakeProgramme(private val name: String, talk: String = "Talk") : ProgrammeInterface {
     private val talks = List(24) { index ->
         Talk(
             id = index.toUInt(),
             guid = "guid-$index",
-            title = "Talk $index",
+            title = "$talk $index",
             subtitle = null,
             time = "%02d:00–%02d:45".format(10 + index % 12, 10 + index % 12),
             room = "Saal ${index % 3 + 1}",

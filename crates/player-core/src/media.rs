@@ -110,6 +110,11 @@ impl ConferenceSummary {
             return candidates;
         };
 
+        // No schedules are known before 22C3.
+        if year < 2005 {
+            return candidates;
+        }
+
         // JSON starts with 30C3. Before that, all schedules are XML.
         if year < 2013 {
             candidates.push(format!(

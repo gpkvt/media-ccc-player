@@ -382,7 +382,7 @@ private fun Days(loaded: LoadedCongress, model: PlayerViewModel, focus: FocusMem
                 Message(stringResource(R.string.nothing_recorded))
             } else {
                 CardGrid(
-                    cards = talks.map { talkCard(it, model) },
+                    cards = talks.map { talkCard(it, loaded, model) },
                     focus = focus,
                     modifier = gridModifier.fillMaxSize(),
                     state = grid,

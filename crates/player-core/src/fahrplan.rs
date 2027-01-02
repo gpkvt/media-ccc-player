@@ -206,9 +206,14 @@ fn normalize_legacy_schedule(mut value: serde_json::Value) -> Option<serde_json:
                     else {
                         continue;
                     };
-                    let guid = person.get("guid").and_then(Value::as_str);
+                    // 30C3 to 36C3 number the people, and share the numbers.
+                    let guid = person
+                        .get("guid")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                        .or_else(|| Some(format!("frab:{}", person.get("id")?.as_u64()?)));
 
-                    if let Some(guid) = guid
+                    if let Some(guid) = guid.as_deref()
                         && !persons.iter().any(|existing: &Value| {
                             existing.get("guid").and_then(Value::as_str) == Some(guid)
                         })
@@ -217,7 +222,9 @@ fn normalize_legacy_schedule(mut value: serde_json::Value) -> Option<serde_json:
                             "guid": guid,
                             "name": name,
                             "biography": person.get("biography"),
-                            "url": person.get("url")
+                            "url": person.get("url"),
+                            "code": person.get("code"),
+                            "avatar": person.get("avatar")
                         }));
                     }
 
@@ -354,6 +361,17 @@ pub struct Person {
     pub url: Option<String>,
     #[serde(default)]
     pub biography: Option<String>,
+    /// An address, or an object that contains it.
+    #[serde(default)]
+    avatar: serde_json::Value,
+}
+
+impl Person {
+    pub fn avatar_url(&self) -> Option<&str> {
+        self.avatar
+            .as_str()
+            .or_else(|| self.avatar.get("url")?.as_str())
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
