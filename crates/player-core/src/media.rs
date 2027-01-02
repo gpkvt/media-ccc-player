@@ -94,6 +94,14 @@ impl ConferenceSummary {
             return candidates;
         };
 
+        // JSON starts with 30C3. Before that, all schedules are XML.
+        if year < 2013 {
+            candidates.push(format!(
+                "https://fahrplan.events.ccc.de/congress/{year}/Fahrplan/schedule.en.xml"
+            ));
+            return candidates;
+        }
+
         for url in [
             format!(
                 "https://fahrplan.events.ccc.de/congress/{year}/fahrplan/schedules/schedule.json"
@@ -386,7 +394,7 @@ impl MediaEvent {
         FahrplanEvent {
             event_type: String::new(),
             guid: self.guid.clone(),
-            slug: self.slug.clone(),
+            number: None,
             start,
             end,
             title: self
@@ -758,6 +766,19 @@ mod tests {
                 "https://fahrplan.events.ccc.de/congress/2025/fahrplan/schedule/export/schedule.json",
                 "https://api.events.ccc.de/congress/2025/schedule.json",
             ]
+        );
+    }
+
+    #[test]
+    fn uses_the_xml_schedule_before_30c3() {
+        let conference = ConferenceSummary {
+            slug: Some("congress/2012".to_owned()),
+            ..ConferenceSummary::default()
+        };
+
+        assert_eq!(
+            conference.schedule_url_candidates(),
+            ["https://fahrplan.events.ccc.de/congress/2012/Fahrplan/schedule.en.xml"]
         );
     }
 
