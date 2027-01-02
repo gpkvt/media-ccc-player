@@ -8,9 +8,13 @@ pub use fahrplan::{
     RoomFeatures, RoomInfo, Schedule, SessionDay, Track, TrackInfo,
 };
 
+pub mod feed;
+
 pub mod gronkh;
 
 pub mod history;
+
+pub mod hls;
 
 pub mod media;
 

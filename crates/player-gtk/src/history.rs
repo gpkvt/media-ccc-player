@@ -1,13 +1,9 @@
 //! Remembers how far each talk was watched, on this computer only.
 
+use crate::storage;
 use player_core::history::resume_position;
 use serde::{Deserialize, Serialize};
-use std::{
-    cell::RefCell,
-    collections::BTreeMap,
-    fs, io,
-    path::{Path, PathBuf},
-};
+use std::{cell::RefCell, collections::BTreeMap, path::PathBuf};
 
 type ChangeCallback = Box<dyn Fn(&str)>;
 
@@ -26,7 +22,7 @@ pub struct WatchHistory {
 
 impl WatchHistory {
     pub fn load(path: PathBuf) -> Self {
-        let entries = read(&path).unwrap_or_else(|error| {
+        let entries = storage::read(&path).unwrap_or_else(|error| {
             eprintln!("Could not read {}: {error}", path.display());
             BTreeMap::new()
         });
@@ -69,7 +65,7 @@ impl WatchHistory {
             return;
         }
 
-        if let Err(error) = write(&self.path, &entries) {
+        if let Err(error) = storage::write(&self.path, &*entries) {
             eprintln!("Could not save {}: {error}", self.path.display());
         }
         drop(entries);
@@ -80,29 +76,10 @@ impl WatchHistory {
     }
 }
 
-fn read(path: &Path) -> io::Result<BTreeMap<String, Progress>> {
-    match fs::read(path) {
-        Ok(json) => Ok(serde_json::from_slice(&json)?),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(BTreeMap::new()),
-        Err(error) => Err(error),
-    }
-}
-
-/// Replaces the file in one step, so that a crash cannot leave half of it.
-fn write(path: &Path, entries: &BTreeMap<String, Progress>) -> io::Result<()> {
-    if let Some(directory) = path.parent() {
-        fs::create_dir_all(directory)?;
-    }
-
-    let temporary = path.with_extension("tmp");
-    fs::write(&temporary, serde_json::to_vec_pretty(entries)?)?;
-    fs::rename(temporary, path)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::rc::Rc;
+    use std::{fs, rc::Rc};
 
     const HOUR: u64 = 3_600_000;
 

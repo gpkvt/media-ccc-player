@@ -2,9 +2,9 @@
 
 use crate::{
     history::WatchHistory,
-    playback::{TalkPlayer, format_time},
-    player_window,
+    playback::format_time,
     progress::ProgressBars,
+    video_window::{self, VideoDetails, label},
 };
 use gtk::{glib, prelude::*};
 use player_core::gronkh::{GronkhClient, Stream, StreamPage};
@@ -102,7 +102,16 @@ pub fn build(window: &gtk::Window, history: &Rc<WatchHistory>) -> gtk::Box {
         if let (Some(streams), Some(parent)) = (activated.upgrade(), parent.upgrade())
             && let Some(stream) = streams.streams.borrow().get(row.index() as usize)
         {
-            show_stream_window(&parent, stream, &history);
+            let details = VideoDetails {
+                id: &stream.id,
+                title: &stream.title,
+                subtitle: &format!("Gronkh.tv · {}", summary(stream)),
+                description: "",
+                chapters: &stream.chapters,
+                url: &stream.playlist_url,
+                is_hls: true,
+            };
+            video_window::show(&parent, &details, &history);
         }
     });
 
@@ -204,14 +213,6 @@ impl StreamList {
     }
 }
 
-fn label(text: &str, css_class: &str) -> gtk::Label {
-    let label = gtk::Label::new(Some(text));
-    label.set_xalign(0.0);
-    label.set_wrap(true);
-    label.add_css_class(css_class);
-    label
-}
-
 /// For example "#1138 · 20.12.2026 · 11:03:18".
 fn summary(stream: &Stream) -> String {
     let episode = stream.episode.as_ref().map(|episode| format!("#{episode}"));
@@ -224,141 +225,4 @@ fn summary(stream: &Stream) -> String {
         .flatten()
         .collect::<Vec<_>>()
         .join(" · ")
-}
-
-/// Calls `play` with the playlist of the best quality.
-///
-/// GStreamer can hang for good when it seeks while it changes the quality. It
-/// does that right after the start, which is also when chapters are sought.
-fn with_best_playlist(playlist_url: &str, play: impl FnOnce(&str) + 'static) {
-    let result: Arc<Mutex<Option<String>>> = Arc::default();
-    let worker_result = Arc::clone(&result);
-    let url = playlist_url.to_owned();
-    thread::spawn(move || {
-        // If this fails, so does playback, and the player explains why.
-        let best = GronkhClient::new().fetch_best_playlist(&url).unwrap_or(url);
-        *worker_result.lock().expect("playlist mutex poisoned") = Some(best);
-    });
-
-    let mut play = Some(play);
-    glib::timeout_add_local(Duration::from_millis(50), move || {
-        let Some(url) = result.lock().expect("playlist mutex poisoned").take() else {
-            return glib::ControlFlow::Continue;
-        };
-        if let Some(play) = play.take() {
-            play(&url);
-        }
-        glib::ControlFlow::Break
-    });
-}
-
-/// Streams run for hours, so each chapter can be started.
-fn show_stream_window(parent: &gtk::Window, stream: &Stream, history: &Rc<WatchHistory>) {
-    let window = gtk::Window::builder()
-        .title(&stream.title)
-        .default_width(1200)
-        .default_height(820)
-        .transient_for(parent)
-        .modal(false)
-        .build();
-
-    let root = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    root.set_margin_top(16);
-    root.set_margin_bottom(16);
-    root.set_margin_start(16);
-    root.set_margin_end(16);
-
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    content.set_margin_end(8);
-    content.append(&label(&stream.title, "title-1"));
-    content.append(&label(
-        &format!("Gronkh.tv · {}", summary(stream)),
-        "dim-label",
-    ));
-
-    let video = gtk::Video::new();
-    video.set_visible(false);
-    let player = TalkPlayer::new(video.clone(), Rc::clone(history), stream.id.clone());
-    let play = {
-        let player = Rc::clone(&player);
-        let url = stream.playlist_url.clone();
-        let window = window.downgrade();
-        let latest_request = Rc::new(Cell::new(0_u64));
-        move |start_ms| {
-            let request = latest_request.get() + 1;
-            latest_request.set(request);
-
-            let player = Rc::clone(&player);
-            let window = window.clone();
-            let latest_request = Rc::clone(&latest_request);
-            with_best_playlist(&url, move |url| {
-                let is_open = window.upgrade().is_some_and(|window| window.is_visible());
-                if is_open && latest_request.get() == request {
-                    player.play(url, start_ms);
-                }
-            });
-        }
-    };
-
-    if !stream.chapters.is_empty() {
-        content.append(&label("Chapters", "title-3"));
-
-        let chapters = gtk::ListBox::new();
-        chapters.set_selection_mode(gtk::SelectionMode::None);
-        chapters.add_css_class("boxed-list");
-        for chapter in &stream.chapters {
-            let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-            row.set_margin_top(9);
-            row.set_margin_bottom(9);
-            row.set_margin_start(12);
-            row.set_margin_end(12);
-            let title = label(&chapter.title, "heading");
-            title.set_hexpand(true);
-            row.append(&title);
-            row.append(&label(
-                &format_time(chapter.start_seconds * 1_000),
-                "dim-label",
-            ));
-            chapters.append(&row);
-        }
-
-        let starts: Vec<u64> = stream
-            .chapters
-            .iter()
-            .map(|chapter| chapter.start_seconds * 1_000)
-            .collect();
-        let play_chapter = play.clone();
-        chapters.connect_row_activated(move |_, row| {
-            if let Some(start_ms) = starts.get(row.index() as usize) {
-                play_chapter(*start_ms);
-            }
-        });
-        content.append(&chapters);
-    }
-
-    let scrolled = gtk::ScrolledWindow::builder()
-        .vexpand(true)
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .child(&content)
-        .build();
-    root.append(&scrolled);
-    root.append(player.error_label());
-
-    let controls = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    player.add_buttons(&controls, play);
-    let close = gtk::Button::with_label("Close");
-    close.set_halign(gtk::Align::End);
-    close.set_hexpand(true);
-    let close_window = window.downgrade();
-    close.connect_clicked(move |_| {
-        if let Some(window) = close_window.upgrade() {
-            window.close();
-        }
-    });
-    controls.append(&close);
-    root.append(&controls);
-
-    player.stop_with(&window);
-    player_window::set_content(&window, &video, &root);
-    window.present();
 }
