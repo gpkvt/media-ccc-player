@@ -1,3 +1,5 @@
+mod xml;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::media::{MediaConference, MediaEvent};
@@ -92,8 +94,9 @@ pub struct FahrplanEvent {
     pub event_type: String,
     #[serde(default)]
     pub guid: Option<String>,
+    /// Number of the talk, in schedules that are older than GUIDs.
     #[serde(default)]
-    pub slug: Option<String>,
+    pub number: Option<u64>,
     #[serde(default)]
     pub start: Option<DateTime<FixedOffset>>,
     #[serde(default)]
@@ -169,6 +172,10 @@ fn normalize_legacy_schedule(mut value: serde_json::Value) -> Option<serde_json:
                     }
                 }
                 event_object.insert("room".to_owned(), room);
+
+                if let Some(number) = event_object.get("id").and_then(Value::as_u64) {
+                    event_object.insert("number".to_owned(), json!(number));
+                }
 
                 if let Some(track) = event_object.get("track").and_then(Value::as_str) {
                     let slug = conference_tracks
@@ -297,12 +304,10 @@ fn normalize_legacy_schedule(mut value: serde_json::Value) -> Option<serde_json:
     Some(value)
 }
 
-/// The number of a talk in old slugs, such as "30C3_-_5605_-_en_-_saal_1_-_…".
-/// Schedule and archive use the same one.
-fn event_number(slug: &str) -> Option<&str> {
-    slug.split("_-_")
-        .nth(1)
-        .filter(|number| !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()))
+/// The number of a talk in a recording's slug, such as
+/// "22C3-469-en-learning_cryptography" or "30C3_-_5605_-_en_-_saal_1_-_…".
+fn event_number(slug: &str) -> Option<u64> {
+    slug.split('-').nth(1)?.trim_matches('_').parse().ok()
 }
 
 fn parse_legacy_duration(duration: &str) -> Option<i64> {
@@ -395,6 +400,8 @@ pub enum FahrplanError {
     Request(#[from] reqwest::Error),
     #[error("invalid schedule data: {0}")]
     Parse(#[from] serde_json::Error),
+    #[error("invalid schedule data: {0}")]
+    ParseXml(#[from] quick_xml::DeError),
     #[error("no schedule URL candidates were provided")]
     NoScheduleUrls,
 }
@@ -407,9 +414,20 @@ impl Fahrplan {
         Ok(serde_json::from_value(value.clone())?)
     }
 
+    /// Parses the XML format of the schedules before 30C3.
+    pub fn from_xml(xml: &str) -> Result<Self, FahrplanError> {
+        let schedule: xml::Schedule = quick_xml::de::from_str(xml)?;
+        Self::from_json(&schedule.into_json().to_string())
+    }
+
     pub fn fetch(url: &str) -> Result<Self, FahrplanError> {
         let response = reqwest::blocking::get(url)?.error_for_status()?;
-        Self::from_json(&response.text()?)
+        let text = response.text()?;
+        if url.ends_with(".xml") {
+            Self::from_xml(&text)
+        } else {
+            Self::from_json(&text)
+        }
     }
 
     pub fn fetch_any(urls: &[String]) -> Result<Self, FahrplanError> {
@@ -536,11 +554,11 @@ impl Fahrplan {
 
     /// Completes the schedule with what the archive knows about its talks.
     ///
-    /// Sessions without a GUID (all of 30C3) get that of their recording. Talks
+    /// Sessions without a GUID (22C3 to 30C3) get that of their recording. Talks
     /// that were recorded, but are not in the schedule, are added. At 36C3 and
     /// 38C3 these are the talks on the stages of the assemblies.
     pub fn add_recordings(&mut self, media: &MediaConference) {
-        let numbers: HashMap<&str, &str> = media
+        let numbers: HashMap<u64, &str> = media
             .events
             .iter()
             .filter_map(|event| {
@@ -553,10 +571,8 @@ impl Fahrplan {
         for event in &mut self.schedule.events {
             if event.guid.is_none() {
                 event.guid = event
-                    .slug
-                    .as_deref()
-                    .and_then(event_number)
-                    .and_then(|number| numbers.get(number))
+                    .number
+                    .and_then(|number| numbers.get(&number))
                     .map(|guid| (*guid).to_owned());
             }
         }
@@ -802,6 +818,70 @@ mod tests {
     }
 
     #[test]
+    fn reads_xml_schedules() {
+        let schedule = Fahrplan::from_xml(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+            <schedule>
+              <conference>
+                <title>22nd Congress</title>
+                <release>2.2</release>
+                <day_change>06:00</day_change>
+              </conference>
+              <day date="2005-12-27" index="1">
+                <room name="Saal 1">
+                  <event id="390">
+                    <start>11:00</start>
+                    <duration>01:30</duration>
+                    <room>Saal 1</room>
+                    <title>R&#228;tsel &amp; mehr</title>
+                    <subtitle></subtitle>
+                    <track>Community</track>
+                    <language>German</language>
+                    <abstract>About &lt;b&gt;this&lt;/b&gt;</abstract>
+                    <persons>
+                      <person id="4">First Speaker</person>
+                      <person id="5">Second Speaker</person>
+                    </persons>
+                    <links><link href="https://example.com">Example</link></links>
+                  </event>
+                  <event id="391">
+                    <start>00:15</start>
+                    <duration>01:00</duration>
+                    <title>After midnight</title>
+                    <track></track>
+                    <language></language>
+                    <persons></persons>
+                  </event>
+                </room>
+                <room name="Empty"></room>
+              </day>
+            </schedule>"#,
+        )
+        .unwrap();
+
+        assert_eq!(schedule.schedule.conference.title, "22nd Congress");
+        assert_eq!(schedule.problem_for("22c3"), None);
+        let [talk, late] = &schedule.schedule.events[..] else {
+            panic!("expected two events");
+        };
+        assert_eq!(talk.number, Some(390));
+        assert_eq!(talk.title, "Rätsel & mehr");
+        assert_eq!(talk.subtitle, None);
+        assert_eq!(talk.languages.as_deref(), Some(&["de".to_owned()][..]));
+        assert_eq!(talk.participants[1].name, "Second Speaker");
+        assert_eq!(talk.track.as_ref().unwrap().slug, "Community");
+        assert_eq!(talk.room.as_ref().unwrap().name.as_deref(), Some("Saal 1"));
+        assert_eq!(talk.end.unwrap().to_rfc3339(), "2005-12-27T12:30:00+01:00");
+        // A talk before the change of day belongs to the night of its day.
+        assert_eq!(
+            late.start.unwrap().to_rfc3339(),
+            "2005-12-28T00:15:00+01:00"
+        );
+        assert!(late.track.is_none());
+        assert_eq!(schedule.sessions_by_day().len(), 1);
+    }
+
+    #[test]
     fn completes_sessions_with_recordings() {
         let mut schedule = Fahrplan::from_json(
             &serde_json::json!({"schedule": {"conference": {
@@ -812,9 +892,9 @@ mod tests {
                     "day_start": "2013-12-27T10:00:00+01:00",
                     "day_end": "2013-12-28T05:00:00+01:00",
                     "rooms": {"Saal 1": [
-                        {"title": "Opening Event", "slug": "30C3_-_5605_-_en_-_saal_1"},
-                        {"title": "Not recorded", "slug": "30C3_-_5606_-_en_-_saal_1"},
-                        {"title": "With GUID", "guid": "own", "slug": "30C3_-_5607_-_en"}
+                        {"title": "Opening Event", "id": 5605},
+                        {"title": "Not recorded", "id": 5606},
+                        {"title": "With GUID", "guid": "own", "id": 5607}
                     ]}
                 }]
             }}})

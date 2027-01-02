@@ -30,15 +30,15 @@ This file is the implementation roadmap for the RSS Feed Video Player. Items are
 ## 2. Make the conference archive dependable
 
 - [x] **Make every released recording reachable.**
-  - The schedule of 30C3 has no GUIDs. Its sessions are linked by the event number in the slug, which schedule and archive share.
+  - The schedules of 22C3 to 30C3 have no GUIDs. Their sessions are linked by the event number, which is also in the slug of the recording.
   - Recordings of talks that are not in the schedule, such as 112 at 36C3 and 90 at 38C3, are listed with the sessions of their day.
   - **Why:** a recording that exists in the archive must not be hidden because its schedule is incomplete.
 
 - [ ] **Validate schedule loading against real congresses from multiple years.**
   - Test recent Schedule2 feeds and older archived schedules, including conferences with empty schedules and events without recordings.
   - Record which archive entries use JSON, legacy JSON, or another format; do not infer format support from a URL alone.
-  - Checked on 2027-01-02: 30C3 to 40C3 load, each with all GUIDs except 30C3. 30C3 to 36C3 do not identify their speakers, so these have no profile.
-  - 22C3 to 29C3 have a schedule as XML only. None was found for 17C3 to 21C3 at the usual addresses. All of them list their recordings instead.
+  - Checked on 2027-01-02: 22C3 to 40C3 load, those after 30C3 with all GUIDs. 22C3 to 36C3 do not identify their speakers, so these have no profile.
+  - 22C3 to 29C3 use XML, later ones JSON. No schedule was found for 17C3 to 21C3 at the usual addresses. They list their recordings instead.
   - Open: conferences with empty schedules, and a repeatable check.
   - **Why:** archive support is a core feature, and a parser that works for one recent congress may still fail on historical data.
 
@@ -47,8 +47,8 @@ This file is the implementation roadmap for the RSS Feed Video Player. Items are
   - Check older room representations (room maps versus room arrays), event date/time fields, duration formats, tracks, languages, and person records against actual archived examples.
   - Preserve event and speaker GUIDs, room/track metadata, recording restrictions, and all sessions when normalising.
   - Add fixture-based tests for every confirmed legacy shape.
-  - Done: day boundaries as `day_start`/`day_end`, room maps, durations, tracks, languages, and persons with and without GUIDs, with tests.
-  - Open: day boundaries as `start`/`end` and room arrays, if an archived schedule uses them, and XML for 22C3 to 29C3.
+  - Done: day boundaries as `day_start`/`day_end`, room maps, durations, tracks, languages, and persons with and without GUIDs, and the XML of 22C3 to 29C3, with tests.
+  - Open: day boundaries as `start`/`end` and room arrays, if an archived schedule uses them.
   - **Why:** normalisation must not silently discard talks or metadata. GUIDs are also needed to associate sessions and speakers correctly.
 
 - [ ] **Group the archive visibly by year.**
