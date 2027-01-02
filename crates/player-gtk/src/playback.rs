@@ -1,7 +1,8 @@
 //! Plays one talk and records the progress in the watch history.
 
 use crate::history::WatchHistory;
-use gtk::prelude::*;
+use gtk::{gio, glib, prelude::*};
+use player_core::hls;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -17,6 +18,8 @@ pub struct TalkPlayer {
     /// Where the current recording starts, until it has reached that position.
     pending_start_ms: Cell<Option<u64>>,
     last_saved_ms: Cell<u64>,
+    /// A newer request or stopping makes a pending one obsolete.
+    request: Cell<u64>,
     on_saved: RefCell<Option<Box<dyn Fn()>>>,
     error_label: gtk::Label,
 }
@@ -35,6 +38,7 @@ impl TalkPlayer {
             guid,
             pending_start_ms: Cell::new(None),
             last_saved_ms: Cell::new(0),
+            request: Cell::new(0),
             on_saved: RefCell::new(None),
             error_label,
         })
@@ -74,7 +78,7 @@ impl TalkPlayer {
     /// Saves and stops when `window` closes or the application quits.
     pub fn stop_with(self: &Rc<Self>, window: &gtk::Window) {
         // Quitting the application does not close its other windows first.
-        if let Some(app) = gtk::gio::Application::default() {
+        if let Some(app) = gio::Application::default() {
             let player = Rc::downgrade(self);
             app.connect_shutdown(move |_| {
                 if let Some(player) = player.upgrade() {
@@ -92,7 +96,7 @@ impl TalkPlayer {
     }
 
     pub fn play(self: &Rc<Self>, url: &str, start_ms: u64) {
-        let stream = gtk::MediaFile::for_file(&gtk::gio::File::for_uri(url));
+        let stream = gtk::MediaFile::for_file(&gio::File::for_uri(url));
         self.pending_start_ms.set(Some(start_ms));
         self.last_saved_ms.set(start_ms);
 
@@ -146,6 +150,30 @@ impl TalkPlayer {
         self.video.set_visible(true);
     }
 
+    /// Plays the best quality of an HLS playlist.
+    ///
+    /// GStreamer can hang for good when it seeks while it changes the quality.
+    /// It does that right after the start, which is also when playback jumps to
+    /// a chapter or resumes.
+    pub fn play_hls(self: &Rc<Self>, url: &str, start_ms: u64) {
+        let request = self.request.get() + 1;
+        self.request.set(request);
+
+        let player = Rc::downgrade(self);
+        let url = url.to_owned();
+        glib::spawn_future_local(async move {
+            let playlist = url.clone();
+            let best = gio::spawn_blocking(move || hls::fetch_best_playlist(&playlist)).await;
+            if let Some(player) = player.upgrade()
+                && player.request.get() == request
+            {
+                // If this failed, so does playback, and the error label says why.
+                let best = best.ok().and_then(Result::ok).unwrap_or(url);
+                player.play(&best, start_ms);
+            }
+        });
+    }
+
     /// Continues at the same position in another recording of the talk.
     pub fn switch_to(self: &Rc<Self>, url: &str) {
         let Some(stream) = self.video.media_stream() else {
@@ -160,6 +188,7 @@ impl TalkPlayer {
     }
 
     fn stop(&self) {
+        self.request.set(self.request.get() + 1);
         self.save();
         self.video.set_media_stream(None::<&gtk::MediaStream>);
     }

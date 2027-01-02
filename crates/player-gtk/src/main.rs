@@ -1,9 +1,14 @@
+mod feeds;
+mod feeds_page;
 mod gronkh_page;
 mod history;
 mod playback;
 mod player_window;
 mod progress;
+mod storage;
+mod video_window;
 
+use feeds::FeedStore;
 use gtk::prelude::*;
 use history::WatchHistory;
 use playback::TalkPlayer;
@@ -29,19 +34,19 @@ fn main() -> gtk::glib::ExitCode {
         .build();
 
     // Starting the app again opens another window in the same process.
-    let history = Rc::new(WatchHistory::load(
-        gtk::glib::user_data_dir().join("media-ccc-player/history.json"),
-    ));
+    let data = gtk::glib::user_data_dir().join("media-ccc-player");
+    let history = Rc::new(WatchHistory::load(data.join("history.json")));
+    let feeds = Rc::new(FeedStore::load(data.join("feeds.json")));
     app.connect_startup(|_| {
         if let Some(display) = gtk::gdk::Display::default() {
             progress::load_style(&display);
         }
     });
-    app.connect_activate(move |app| build_ui(app, &history));
+    app.connect_activate(move |app| build_ui(app, &history, &feeds));
     app.run()
 }
 
-fn build_ui(app: &gtk::Application, history: &Rc<WatchHistory>) {
+fn build_ui(app: &gtk::Application, history: &Rc<WatchHistory>, feeds: &Rc<FeedStore>) {
     let window = gtk::ApplicationWindow::builder()
         .application(app)
         .title("media.ccc.de")
@@ -87,11 +92,15 @@ fn build_ui(app: &gtk::Application, history: &Rc<WatchHistory>) {
     let pages = gtk::Stack::new();
     pages.add_titled(&root, None, "media.ccc.de");
     let gronkh = gronkh_page::build(window.upcast_ref(), history);
-    gronkh.set_margin_top(12);
-    gronkh.set_margin_bottom(12);
-    gronkh.set_margin_start(12);
-    gronkh.set_margin_end(12);
     pages.add_titled(&gronkh, None, "Gronkh.tv");
+    let feeds = feeds_page::build(window.upcast_ref(), feeds, history);
+    pages.add_titled(&feeds, None, "Feeds");
+    for page in [&gronkh, &feeds] {
+        page.set_margin_top(12);
+        page.set_margin_bottom(12);
+        page.set_margin_start(12);
+        page.set_margin_end(12);
+    }
 
     let switcher = gtk::StackSwitcher::new();
     switcher.set_stack(Some(&pages));
