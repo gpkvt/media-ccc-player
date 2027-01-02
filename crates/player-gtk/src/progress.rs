@@ -18,7 +18,7 @@ const STYLE: &str = "
 
 pub fn load_style(display: &gtk::gdk::Display) {
     let provider = gtk::CssProvider::new();
-    provider.load_from_data(STYLE);
+    provider.load_from_string(STYLE);
     gtk::style_context_add_provider_for_display(
         display,
         &provider,

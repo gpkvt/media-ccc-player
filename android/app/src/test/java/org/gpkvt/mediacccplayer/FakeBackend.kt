@@ -20,7 +20,7 @@ class FakeApplication : PlayerApplication() {
     override val backend = FakeBackend()
 }
 
-/** Two congresses with two days of twelve talks. Every third talk has no recording. */
+/** Two congresses, one of them in two parts, with two days of twelve talks. Every third talk has no recording. */
 class FakeBackend : Backend {
     @Volatile var failing = false
 
@@ -28,7 +28,7 @@ class FakeBackend : Backend {
     @Volatile var gate: CountDownLatch? = null
 
     override fun congresses() = loading {
-        listOf("40c3" to 2026, "39c3" to 2025).map { (acronym, year) ->
+        listOf("40c3" to 2026, "39c3" to 2025, "39c3-meta" to 2025).map { (acronym, year) ->
             Congress(acronym, acronym.uppercase(), year, emptyList())
         }
     }

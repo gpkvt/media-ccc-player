@@ -14,6 +14,7 @@
     <string name="chapters">Chapters</string>
     <string name="search_streams_hint">Streams and games on Gronkh.tv</string>
 
+    <string name="other_years">Other</string>
     <string name="feeds">Feeds</string>
     <string name="all_feeds">All feeds</string>
     <string name="feeds_empty">Add an RSS or Atom feed to watch its videos here.</string>

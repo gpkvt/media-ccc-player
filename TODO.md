@@ -51,11 +51,10 @@ This file is the implementation roadmap for the RSS Feed Video Player. Items are
   - Open: day boundaries as `start`/`end` and room arrays, if an archived schedule uses them.
   - **Why:** normalisation must not silently discard talks or metadata. GUIDs are also needed to associate sessions and speakers correctly.
 
-- [ ] **Group the archive visibly by year.**
+- [x] **Group the archive visibly by year.**
   - Present congresses newest-first under year headings, while retaining a clear congress title/acronym for each entry.
   - Derive year labels from reliable archive metadata or schedule dates; handle unknown years without inventing one.
-  - Done: congresses are sorted newest first and show their year.
-  - Open: year headings.
+  - Parts of a congress without a year of their own, such as "35C3: Open Infrastructure Orbit", get it from the number of the congress.
   - **Why:** sorting alone does not provide the requested year-grouped archive, and a long flat selector becomes difficult to navigate.
 
 - [x] **Keep archive loading lazy and responsive.**
