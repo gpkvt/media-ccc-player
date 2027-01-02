@@ -37,7 +37,7 @@ This file is the implementation roadmap for the RSS Feed Video Player. Items are
 - [ ] **Validate schedule loading against real congresses from multiple years.**
   - Test recent Schedule2 feeds and older archived schedules, including conferences with empty schedules and events without recordings.
   - Record which archive entries use JSON, legacy JSON, or another format; do not infer format support from a URL alone.
-  - Checked on 2027-01-02: 30C3 to 40C3 load, each with all GUIDs except 30C3. 30C3 to 36C3 and 38C3 do not identify their speakers by GUID, so these have no profile.
+  - Checked on 2027-01-02: 30C3 to 40C3 load, each with all GUIDs except 30C3. 30C3 to 36C3 do not identify their speakers, so these have no profile.
   - 22C3 to 29C3 have a schedule as XML only. None was found for 17C3 to 21C3 at the usual addresses. All of them list their recordings instead.
   - Open: conferences with empty schedules, and a repeatable check.
   - **Why:** archive support is a core feature, and a parser that works for one recent congress may still fail on historical data.
