@@ -10,6 +10,7 @@
         android:name="android.hardware.touchscreen"
         android:required="false" />
 
+    <!-- Some feeds still link to videos without HTTPS. All other sources use HTTPS. -->
     <application
         android:name=".PlayerApplication"
         android:allowBackup="false"
@@ -18,7 +19,8 @@
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@drawable/icon"
         android:label="@string/app_name"
-        android:theme="@style/Theme.Player">
+        android:theme="@style/Theme.Player"
+        android:usesCleartextTraffic="true">
 
         <activity
             android:name=".MainActivity"

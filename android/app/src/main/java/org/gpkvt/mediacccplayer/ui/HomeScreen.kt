@@ -55,11 +55,13 @@ import org.gpkvt.mediacccplayer.LoadedCongress
 import org.gpkvt.mediacccplayer.PlayerViewModel
 import org.gpkvt.mediacccplayer.R
 import org.gpkvt.mediacccplayer.Screen
+import org.gpkvt.mediacccplayer.Source
 import org.gpkvt.mediacccplayer.core.Availability
 import org.gpkvt.mediacccplayer.core.Congress
 import org.gpkvt.mediacccplayer.core.Day
 
-private const val GRONKH = "gronkh"
+const val GRONKH = "gronkh"
+const val FEEDS = "feeds"
 
 private fun congressKey(congress: Congress) = "congress:${congress.acronym}"
 
@@ -71,7 +73,8 @@ fun HomeScreen(model: PlayerViewModel) {
         Sources(model, focus)
         Box(Modifier.weight(1f).fillMaxHeight()) {
             when {
-                model.gronkhSelected -> Streams(model, focus)
+                model.source == Source.GRONKH -> Streams(model, focus)
+                model.source == Source.FEEDS -> Feeds(model, focus)
                 else -> Congresses(model, focus)
             }
         }
@@ -105,8 +108,11 @@ private fun Congresses(model: PlayerViewModel, focus: FocusMemory) {
 @Composable
 private fun Sources(model: PlayerViewModel, focus: FocusMemory) {
     val congresses = (model.congresses as? Load.Ready)?.value.orEmpty()
-    val selectedKey =
-        if (model.gronkhSelected) GRONKH else model.selectedCongress?.let(::congressKey)
+    val selectedKey = when (model.source) {
+        Source.GRONKH -> GRONKH
+        Source.FEEDS -> FEEDS
+        Source.CONGRESS -> model.selectedCongress?.let(::congressKey)
+    }
     val selected = remember { FocusRequester() }
     val list = rememberLazyListState()
     fun Modifier.marked(key: String) = if (key == selectedKey) focusRequester(selected) else this
@@ -138,18 +144,26 @@ private fun Sources(model: PlayerViewModel, focus: FocusMemory) {
     ) {
         item(key = GRONKH) {
             ListItem(
-                selected = model.gronkhSelected,
+                selected = model.source == Source.GRONKH,
                 onClick = model::selectGronkh,
                 headlineContent = { Text(stringResource(R.string.gronkh), maxLines = 1) },
+                modifier = Modifier.marked(GRONKH).remembersFocus(focus, GRONKH),
+            )
+        }
+        item(key = FEEDS) {
+            ListItem(
+                selected = model.source == Source.FEEDS,
+                onClick = model::selectFeeds,
+                headlineContent = { Text(stringResource(R.string.feeds), maxLines = 1) },
                 modifier = Modifier
                     .padding(bottom = 12.dp)
-                    .marked(GRONKH)
-                    .remembersFocus(focus, GRONKH),
+                    .marked(FEEDS)
+                    .remembersFocus(focus, FEEDS),
             )
         }
         items(congresses, key = { congressKey(it) }) { congress ->
             ListItem(
-                selected = !model.gronkhSelected &&
+                selected = model.source == Source.CONGRESS &&
                     congress.acronym == model.selectedCongress?.acronym,
                 onClick = { model.selectCongress(congress) },
                 headlineContent = { Text(congress.acronym.uppercase(), maxLines = 1) },
@@ -213,7 +227,7 @@ private fun Streams(model: PlayerViewModel, focus: FocusMemory) {
 
 /** Lets Back return from deep inside a grid to [target] above it, then leave. */
 @Composable
-private fun BackToTop(
+fun BackToTop(
     grid: LazyGridState,
     focus: FocusMemory,
     target: String,
@@ -231,11 +245,18 @@ private fun BackToTop(
 }
 
 @Composable
-private fun TitleBar(title: String, notice: String?, model: PlayerViewModel, focus: FocusMemory) {
+fun TitleBar(
+    title: String,
+    notice: String?,
+    model: PlayerViewModel,
+    focus: FocusMemory,
+    actions: @Composable () -> Unit = {},
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = 12.dp, top = OverscanVertical, end = OverscanHorizontal),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -255,6 +276,7 @@ private fun TitleBar(title: String, notice: String?, model: PlayerViewModel, foc
                 )
             }
         }
+        actions()
         Button(
             onClick = { model.open(Screen.Search) },
             modifier = Modifier.remembersFocus(focus, "search"),

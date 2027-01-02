@@ -134,6 +134,34 @@ pub struct StreamPage {
     pub has_more: bool,
 }
 
+/// A feed with at least one playable video.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct Feed {
+    /// The completed address, which identifies the feed.
+    pub url: String,
+    pub title: String,
+    /// Newest first.
+    pub videos: Vec<FeedVideo>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct FeedVideo {
+    /// Unique within its feed only.
+    pub id: String,
+    pub title: String,
+    /// Seconds since 1970.
+    pub published: Option<i64>,
+    /// ISO date.
+    pub date: Option<String>,
+    /// Zero if unknown.
+    pub duration_ms: i64,
+    /// Plain text.
+    pub description: Option<String>,
+    pub thumbnail_url: Option<String>,
+    pub url: String,
+    pub is_hls: bool,
+}
+
 /// Fetches the congress archive, newest first.
 #[uniffi::export]
 pub fn fetch_congresses() -> Result<Vec<Congress>, PlayerError> {
@@ -191,6 +219,22 @@ pub fn fetch_streams(query: &str, page: u32) -> Result<StreamPage, PlayerError> 
     Ok(StreamPage {
         streams: page.streams.into_iter().map(stream).collect(),
         has_more: page.has_more,
+    })
+}
+
+/// Fetches an RSS, Atom or JSON feed. The scheme of its address is optional.
+#[uniffi::export]
+pub fn fetch_feed(address: &str) -> Result<Feed, PlayerError> {
+    let url = player_core::feed::feed_address(address).map_err(PlayerError::load)?;
+    let feed = player_core::feed::fetch_feed(&url).map_err(PlayerError::load)?;
+    if feed.videos.is_empty() {
+        return Err(PlayerError::load("it has no videos that can be played"));
+    }
+
+    Ok(Feed {
+        url,
+        title: feed.title,
+        videos: feed.videos.into_iter().map(feed_video).collect(),
     })
 }
 
@@ -440,6 +484,20 @@ fn stream(stream: player_core::gronkh::Stream) -> Stream {
                 start_ms: milliseconds(chapter.start_seconds),
             })
             .collect(),
+    }
+}
+
+fn feed_video(video: player_core::feed::FeedVideo) -> FeedVideo {
+    FeedVideo {
+        id: video.id,
+        title: video.title,
+        published: video.date.map(|date| date.timestamp()),
+        date: video.date.map(|date| date.date_naive().to_string()),
+        duration_ms: milliseconds(video.duration_seconds),
+        description: text(Some(&video.description)),
+        thumbnail_url: video.thumbnail_url,
+        url: video.url,
+        is_hls: video.is_hls,
     }
 }
 

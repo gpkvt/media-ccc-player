@@ -15,7 +15,10 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import org.gpkvt.mediacccplayer.ui.AddFeedScreen
 import org.gpkvt.mediacccplayer.ui.DetailsScreen
+import org.gpkvt.mediacccplayer.ui.FeedSearch
+import org.gpkvt.mediacccplayer.ui.FeedVideoScreen
 import org.gpkvt.mediacccplayer.ui.HomeScreen
 import org.gpkvt.mediacccplayer.ui.PlaybackScreen
 import org.gpkvt.mediacccplayer.ui.PlayerTheme
@@ -66,7 +69,10 @@ private fun PlayerApp(model: PlayerViewModel) {
         Box(Modifier.fillMaxSize().focusableAfterFirstFrame()) {
             when {
                 screen is Screen.StreamDetails -> StreamScreen(screen.stream, model)
-                screen is Screen.Search && model.gronkhSelected -> StreamSearch(model)
+                screen is Screen.FeedVideoDetails -> FeedVideoScreen(screen.entry, model)
+                screen is Screen.AddFeed -> AddFeedScreen(model)
+                screen is Screen.Search && model.source == Source.GRONKH -> StreamSearch(model)
+                screen is Screen.Search && model.source == Source.FEEDS -> FeedSearch(model)
                 congress == null || screen is Screen.Home -> HomeScreen(model)
                 screen is Screen.Search -> TalkSearch(congress, model)
                 screen is Screen.Details -> DetailsScreen(congress, screen.talkId, model)

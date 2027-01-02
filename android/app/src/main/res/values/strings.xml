@@ -14,6 +14,21 @@
     <string name="chapters">Chapters</string>
     <string name="search_streams_hint">Streams and games on Gronkh.tv</string>
 
+    <string name="feeds">Feeds</string>
+    <string name="all_feeds">All feeds</string>
+    <string name="feeds_empty">Add an RSS or Atom feed to watch its videos here.</string>
+    <string name="feeds_unavailable">The feeds could not be loaded.</string>
+    <string name="feed_failed">%1$s: %2$s</string>
+    <string name="add_feed">Add feed</string>
+    <string name="add_feed_failed">Could not add the feed: %1$s.</string>
+    <string name="feed_address">Address of the feed</string>
+    <string name="feed_address_hint">For example api.media.ccc.de/podcast-hq.xml</string>
+    <string name="checking_feed">Checking the feed…</string>
+    <string name="reload">Reload</string>
+    <string name="remove">Remove</string>
+    <string name="remove_confirm">Really remove?</string>
+    <string name="search_feeds_hint">Videos in all feeds</string>
+
     <string name="search">Search</string>
     <string name="search_hint">Talks, speakers, tracks and rooms in %1$s</string>
     <string name="search_empty">Nothing found</string>

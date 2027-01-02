@@ -3,7 +3,7 @@
 use chrono::{DateTime, Utc};
 use feed_rs::model::{Entry, MediaContent};
 use reqwest::{Url, blocking::Client};
-use std::io::Read;
+use std::{collections::HashSet, io::Read};
 
 /// Long-running feeds have several megabytes. Anything larger is no feed.
 const MAX_BYTES: u64 = 64 * 1024 * 1024;
@@ -39,7 +39,7 @@ pub struct Feed {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct FeedVideo {
-    /// Only unique within its feed.
+    /// Unique within its feed only.
     pub id: String,
     pub title: String,
     pub date: Option<DateTime<Utc>>,
@@ -47,6 +47,7 @@ pub struct FeedVideo {
     pub duration_seconds: u64,
     /// Plain text.
     pub description: String,
+    pub thumbnail_url: Option<String>,
     pub url: String,
     /// Whether `url` is an HLS playlist.
     pub is_hls: bool,
@@ -97,6 +98,8 @@ fn parse_feed(body: &[u8], base: &Url) -> Result<Feed, FeedError> {
         .filter_map(|entry| video(entry, base))
         .collect();
     videos.sort_by_key(|video| std::cmp::Reverse(video.date));
+    let mut ids = HashSet::new();
+    videos.retain(|video| ids.insert(video.id.clone()));
 
     Ok(Feed {
         title: title
@@ -129,6 +132,14 @@ fn video(entry: Entry, base: &Url) -> Option<FeedVideo> {
     // it next to an iTunes title or summary.
     let duration = duration.or_else(|| entry.media.iter().find_map(|media| media.duration));
 
+    let thumbnail_url = entry
+        .media
+        .iter()
+        .flat_map(|media| &media.thumbnails)
+        .filter_map(|thumbnail| base.join(&thumbnail.image.uri).ok())
+        .find(is_web)
+        .map(String::from);
+
     let description = entry
         .summary
         .map(|summary| summary.content)
@@ -152,6 +163,7 @@ fn video(entry: Entry, base: &Url) -> Option<FeedVideo> {
             .and_then(|date| DateTime::from_timestamp(date.timestamp().as_second(), 0)),
         duration_seconds: duration.map_or(0, |duration| duration.as_secs()),
         description,
+        thumbnail_url,
         url: url.into(),
         is_hls,
     })
@@ -252,6 +264,7 @@ mod tests {
                 <description>&lt;p&gt;First&lt;/p&gt;&lt;p&gt;Tom &amp;amp; 1 &lt; 2&lt;/p&gt;</description>
                 <itunes:summary>First</itunes:summary>
                 <itunes:duration>01:02:03</itunes:duration>
+                <itunes:image href="https://example.com/1.jpg"/>
                 <enclosure url="https://example.com/1.mp4" length="1" type="video/mp4"/></item>
               <item><title>Newer</title><guid>2</guid>
                 <pubDate>Sat, 02 Jan 2027 10:00:00 +0100</pubDate>
@@ -260,6 +273,8 @@ mod tests {
                 <enclosure url="https://example.com/3.mp3" length="1" type="audio/mpeg"/></item>
               <item><title>Local file</title><guid>4</guid>
                 <enclosure url="file:///etc/4.mp4" length="1" type="video/mp4"/></item>
+              <item><title>Repeated</title><guid>1</guid>
+                <enclosure url="https://example.com/5.mp4" length="1" type="video/mp4"/></item>
               <item><title>Article</title><guid>5</guid></item>
             </channel></rss>"#,
         );
@@ -272,6 +287,10 @@ mod tests {
         let older = &feed.videos[1];
         assert_eq!(older.id, "1");
         assert_eq!(older.duration_seconds, 3_723);
+        assert_eq!(
+            older.thumbnail_url.as_deref(),
+            Some("https://example.com/1.jpg")
+        );
         assert_eq!(older.description, "First\n\nTom & 1 < 2");
         assert_eq!(
             older.date.unwrap().to_rfc3339(),
