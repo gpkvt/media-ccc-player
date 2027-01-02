@@ -42,6 +42,9 @@ jobs:
       - name: Cache dependencies
         uses: Swatinem/rust-cache@v2
 
+      - name: Check that the changelog has the version
+        run: scripts/release-notes.sh
+
       - name: Check formatting
         run: cargo fmt --all -- --check
 

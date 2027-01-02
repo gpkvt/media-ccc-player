@@ -1,0 +1,167 @@
+name: Release
+
+# Builds the version in Cargo.toml from main and prepares a draft release.
+# Publishing the draft on GitHub creates the tag.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  prepare:
+    name: Check version
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Read version and changelog
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(scripts/release-notes.sh --version)
+          scripts/release-notes.sh > notes.md
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" > /dev/null 2>&1; then
+            echo "::error::v$version is already released. Raise the version in Cargo.toml."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Upload release notes
+        uses: actions/upload-artifact@v4
+        with:
+          name: notes
+          path: notes.md
+
+  # Released packages are built without caches, which other runs could change.
+  linux:
+    name: Debian package
+    needs: prepare
+    # The package needs at least the system it was built on.
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install native GTK dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libgtk-4-dev pkg-config
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install cargo-deb
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deb@3.8.0
+
+      - name: Run tests
+        run: cargo test --workspace --locked
+
+      - name: Build Debian package
+        run: cargo deb --locked --package player-gtk
+
+      - name: Upload Debian package
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-deb
+          path: target/debian/*.deb
+          if-no-files-found: error
+
+  android:
+    name: Android TV app
+    needs: prepare
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Look for the signing key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE" ] || [ -z "$PASSWORD" ]; then
+            echo "::error::The signing key is missing. See 'Release' in android/README.md."
+            exit 1
+          fi
+
+      - name: Install JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Install Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-37.2" "ndk;29.0.14206865" > /dev/null
+
+      - name: Test
+        working-directory: android
+        run: ./gradlew :app:testDebugUnitTest :app:lintDebug
+
+      - name: Build and sign
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE: ${{ runner.temp }}/release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: player
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          trap 'rm -f "$ANDROID_KEYSTORE"' EXIT
+          base64 --decode <<< "$KEYSTORE" > "$ANDROID_KEYSTORE"
+          make android-release
+          cp android/app/build/outputs/apk/release/app-release.apk \
+            "rss-feed-video-player-android-tv_$VERSION.apk"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-apk
+          path: rss-feed-video-player-android-tv_*.apk
+          if-no-files-found: error
+
+  draft:
+    name: Draft release
+    needs: [prepare, linux, android]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download packages and notes
+        uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          gh release create "v$VERSION" release/*.deb release/*.apk \
+            --draft --target "$GITHUB_SHA" \
+            --title "RSS Feed Video Player $VERSION" --notes-file release/notes.md

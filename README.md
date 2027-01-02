@@ -10,6 +10,10 @@ Both apps remember how far each video was watched and continue there. The feeds 
 
 This is an unofficial project. It is not affiliated with media.ccc.de or Gronkh.tv. The latter has no documented API, so its tab may stop working without notice.
 
+## Download
+
+Finished packages for Ubuntu, Pop!_OS and Android TV are on the [releases page](https://github.com/gpkvt/rss-feed-video-player/releases). What changed is in [CHANGELOG.md](CHANGELOG.md).
+
 ## Linux app
 
 You need a current stable [Rust](https://rustup.rs) toolchain, GTK 4.12 or newer and GStreamer. On Ubuntu 24.04, Debian 13, Pop!_OS 24.04 and later:
@@ -64,6 +68,15 @@ See [android/README.md](android/README.md) for the remote control, building and 
 | `packaging` | Files for the Debian package |
 
 `make check` runs all Rust checks. `make` lists the other targets. Planned work is in [TODO.md](TODO.md).
+
+### Publish a release
+
+1. Set the new version in `Cargo.toml`. Both apps use it. Run `cargo update --workspace` to copy it to `Cargo.lock`.
+2. Describe the changes in `CHANGELOG.md` under a heading with that version, and merge both to `main`.
+3. On GitHub, open **Actions > Release** and select **Run workflow**. It tests and builds both apps, and prepares a draft release.
+4. Check the draft on the releases page and publish it. This also creates the tag.
+
+The first time, [add the key that signs the Android app](android/README.md#release).
 
 ## License
 

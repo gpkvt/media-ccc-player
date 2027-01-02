@@ -120,7 +120,10 @@ x86, for which the app has no library.
 
 ## Release
 
-Create a key once. Keep the file and its password safe and outside the
+The [README](../README.md#publish-a-release) describes how to publish a release.
+It needs a key that signs the app.
+
+Create the key once. Keep the file and its password safe and outside the
 repository: without them, a new version cannot replace an installed one.
 
 ```sh
@@ -128,8 +131,16 @@ keytool -genkeypair -keystore ~/rss-feed-video-player.jks -alias player \
   -keyalg RSA -keysize 4096 -validity 10000
 ```
 
-Then build from the root of the repository. `read` waits for the password and
-does not show it.
+Save both as secrets of the repository, so that GitHub can sign the app. The
+second command asks for the password:
+
+```sh
+base64 -w0 ~/rss-feed-video-player.jks | gh secret set ANDROID_KEYSTORE_BASE64
+gh secret set ANDROID_KEYSTORE_PASSWORD
+```
+
+To build a signed APK yourself, run this from the root of the repository. `read`
+waits for the password and does not show it.
 
 ```sh
 export ANDROID_KEYSTORE=~/rss-feed-video-player.jks ANDROID_KEY_ALIAS=player
@@ -142,7 +153,7 @@ The APK is in `android/app/build/outputs/apk/release`. Without
 `ANDROID_KEYSTORE`, it is not signed and cannot be installed.
 
 A debug APK has another signature. Uninstall it first, which also deletes its
-watch progress.
+feeds and watch progress.
 
 ## Test
 
