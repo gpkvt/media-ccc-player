@@ -29,20 +29,15 @@ This file is the implementation roadmap for the RSS Feed Video Player. Items are
 
 ## 2. Make the conference archive dependable
 
-- [ ] **Make the talks of 30C3 playable.**
-  - Its schedule has no GUIDs, so none of its 215 sessions is linked to one of the 135 recordings. The apps list all sessions, but play none.
-  - The event ID of the schedule is also in the `link` of each recording's event, such as `/events/5439.html`. Match by this ID where a schedule has no GUIDs, not by title.
-  - **Why:** the recordings exist, and a congress without a schedule is even better off, because its recordings are listed on their own.
-
-- [ ] **Load the schedule of 38C3.**
-  - It is at `/congress/2024/fahrplan/schedule/export/schedule.json`, which is not among the addresses that are tried. Only the recordings are listed.
-  - Check that it is parsed correctly and that its GUIDs match the recordings.
-  - **Why:** sessions without a recording are missing, and so is the order of the Fahrplan.
+- [x] **Make every released recording reachable.**
+  - The schedule of 30C3 has no GUIDs. Its sessions are linked by the event number in the slug, which schedule and archive share.
+  - Recordings of talks that are not in the schedule, such as 112 at 36C3 and 90 at 38C3, are listed with the sessions of their day.
+  - **Why:** a recording that exists in the archive must not be hidden because its schedule is incomplete.
 
 - [ ] **Validate schedule loading against real congresses from multiple years.**
   - Test recent Schedule2 feeds and older archived schedules, including conferences with empty schedules and events without recordings.
   - Record which archive entries use JSON, legacy JSON, or another format; do not infer format support from a URL alone.
-  - Checked on 2027-01-02: 30C3 to 37C3, 39C3 and 40C3 load, each with all GUIDs except 30C3. 30C3 to 36C3 do not identify their speakers, so these have no profile.
+  - Checked on 2027-01-02: 30C3 to 40C3 load, each with all GUIDs except 30C3. 30C3 to 36C3 do not identify their speakers, so these have no profile.
   - 22C3 to 29C3 have a schedule as XML only. None was found for 17C3 to 21C3 at the usual addresses. All of them list their recordings instead.
   - Open: conferences with empty schedules, and a repeatable check.
   - **Why:** archive support is a core feature, and a parser that works for one recent congress may still fail on historical data.
@@ -220,7 +215,7 @@ These items are deliberately separate from the core implementation roadmap. They
 
 - Fahrplan is the primary view; all scheduled sessions remain visible regardless of recording availability.
 - A talk opens in detail first. Playback starts only after an explicit user action.
-- Event GUID is the primary schedule-to-recording association key. Never use title matching as a substitute.
+- Event GUID is the primary schedule-to-recording association key. Only for sessions without one, the event number in the slug is used. Never use title matching as a substitute.
 - Speaker identity is based on stable GUIDs, not names alone.
 - Archive index loading is lightweight; schedules and catalogues are loaded for the selected congress only.
 - Initially support released VODs; livestream, Relive, and prerelease support are later work.
