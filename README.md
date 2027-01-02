@@ -4,7 +4,7 @@ A video player for Linux desktops and Android TV. It plays videos from:
 
 - **media.ccc.de**: the recordings of the Chaos Communication Congresses, listed in their Fahrplan.
 - **Gronkh.tv**: all streams, which can be started at each chapter.
-- **Feeds**: any number of RSS, Atom or JSON feeds with videos. Linux app only.
+- **Feeds**: any number of RSS, Atom or JSON feeds with videos.
 
 Both apps remember how far each video was watched and continue there. The feeds and the watch progress are stored on the device only.
 
