@@ -6,7 +6,7 @@ license.workspace = true
 description = "Player for videos from RSS feeds, media.ccc.de and Gronkh.tv"
 
 [dependencies]
-gtk = { package = "gtk4", version = "0.9" }
+gtk = { package = "gtk4", version = "0.9", features = ["v4_12"] }
 player-core = { path = "../player-core" }
 serde.workspace = true
 serde_json.workspace = true

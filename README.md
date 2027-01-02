@@ -12,7 +12,7 @@ This is an unofficial project. It is not affiliated with media.ccc.de or Gronkh.
 
 ## Linux app
 
-You need a current stable [Rust](https://rustup.rs) toolchain, GTK 4 and GStreamer. On Ubuntu, Debian and Pop!_OS:
+You need a current stable [Rust](https://rustup.rs) toolchain, GTK 4.12 or newer and GStreamer. On Ubuntu 24.04, Debian 13, Pop!_OS 24.04 and later:
 
 ```sh
 sudo apt install libgtk-4-dev pkg-config libgtk-4-media-gstreamer \

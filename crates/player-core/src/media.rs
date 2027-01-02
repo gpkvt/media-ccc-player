@@ -47,30 +47,46 @@ pub struct ConferenceSummary {
 
 impl ConferenceSummary {
     pub fn year(&self) -> Option<i32> {
-        [
-            self.schedule_url.as_deref(),
-            self.slug.as_deref(),
-            self.url.as_deref(),
-            self.created_at.as_deref(),
-            self.event_last_released_at.as_deref(),
-            self.updated_at.as_deref(),
-        ]
-        .into_iter()
-        .flatten()
-        .find_map(extract_conference_year)
+        let find = |texts: &[&Option<String>]| {
+            texts
+                .iter()
+                .filter_map(|text| text.as_deref())
+                .find_map(extract_conference_year)
+        };
+
+        // The dates are those of the archive, often of the year after.
+        find(&[&self.schedule_url, &self.slug])
+            .or_else(|| self.congress_number().and_then(congress_year))
+            .or_else(|| {
+                find(&[
+                    &self.url,
+                    &self.created_at,
+                    &self.event_last_released_at,
+                    &self.updated_at,
+                ])
+            })
+    }
+
+    /// 35 for "35c3", and for what belongs to it, such as "35C3-oio".
+    fn congress_number(&self) -> Option<i32> {
+        let acronym = self.acronym.to_ascii_lowercase();
+        let (number, rest) = acronym.split_once("c3")?;
+        if rest.is_empty() || rest.starts_with('-') {
+            number.parse().ok()
+        } else {
+            None
+        }
+    }
+
+    fn is_main_congress(&self) -> bool {
+        self.congress_number().is_some() && !self.acronym.contains('-')
     }
 
     pub fn is_congress(&self) -> bool {
         self.slug
             .as_deref()
             .is_some_and(|slug| slug.starts_with("congress/"))
-            || self
-                .acronym
-                .to_ascii_lowercase()
-                .strip_suffix("c3")
-                .is_some_and(|number| {
-                    !number.is_empty() && number.chars().all(|c| c.is_ascii_digit())
-                })
+            || self.is_main_congress()
     }
 
     pub fn schedule_url_candidates(&self) -> Vec<String> {
@@ -135,6 +151,15 @@ impl ConferenceSummary {
             Some(year) => format!("{year} · {}", self.display_title()),
             None => self.display_title().to_owned(),
         }
+    }
+}
+
+/// Congresses are yearly, except for 2020 to 2022, between 36C3 and 37C3.
+fn congress_year(number: i32) -> Option<i32> {
+    match number {
+        1..=36 => Some(1983 + number),
+        37..=99 => Some(1986 + number),
+        _ => None,
     }
 }
 
@@ -494,6 +519,7 @@ fn parse_conference_archive(
         right
             .year()
             .cmp(&left.year())
+            .then_with(|| right.is_main_congress().cmp(&left.is_main_congress()))
             .then_with(|| right_date.cmp(left_date))
             .then_with(|| right.acronym.cmp(&left.acronym))
     });
@@ -725,6 +751,39 @@ mod tests {
         };
         assert_eq!(from_url.year(), Some(2025));
         assert_eq!(from_url.display_label(), "2025 · special-event");
+    }
+
+    #[test]
+    fn derives_the_year_of_a_part_of_a_congress_from_its_number() {
+        let year = |acronym: &str| {
+            ConferenceSummary {
+                acronym: acronym.to_owned(),
+                event_last_released_at: Some("2021-12-01T00:00:00+01:00".to_owned()),
+                ..ConferenceSummary::default()
+            }
+            .year()
+        };
+        assert_eq!(year("17c3"), Some(2000));
+        assert_eq!(year("35C3-oio"), Some(2018));
+        assert_eq!(year("36c3"), Some(2019));
+        assert_eq!(year("37c3-meta"), Some(2023));
+        assert_eq!(year("rc3-2021"), Some(2021));
+        assert_eq!(year("c3voc"), Some(2021));
+    }
+
+    #[test]
+    fn lists_a_congress_before_its_parts() {
+        let archive = parse_conference_archive(serde_json::json!({"conferences": [
+            {"acronym": "35C3-oio", "slug": "congress/35C3/oio",
+             "event_last_released_at": "2019-12-01"},
+            {"acronym": "35c3", "slug": "congress/2018",
+             "event_last_released_at": "2019-01-25"},
+            {"acronym": "36c3", "slug": "congress/2019",
+             "event_last_released_at": "2021-01-26"}
+        ]}))
+        .unwrap();
+        let acronyms: Vec<_> = archive.iter().map(|entry| &entry.acronym).collect();
+        assert_eq!(acronyms, ["36c3", "35c3", "35C3-oio"]);
     }
 
     #[test]

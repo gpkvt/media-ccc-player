@@ -40,6 +40,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
@@ -155,23 +157,32 @@ private fun Sources(model: PlayerViewModel, focus: FocusMemory) {
                 selected = model.source == Source.FEEDS,
                 onClick = model::selectFeeds,
                 headlineContent = { Text(stringResource(R.string.feeds), maxLines = 1) },
-                modifier = Modifier
-                    .padding(bottom = 12.dp)
-                    .marked(FEEDS)
-                    .remembersFocus(focus, FEEDS),
+                modifier = Modifier.marked(FEEDS).remembersFocus(focus, FEEDS),
             )
         }
-        items(congresses, key = { congressKey(it) }) { congress ->
-            ListItem(
-                selected = model.source == Source.CONGRESS &&
-                    congress.acronym == model.selectedCongress?.acronym,
-                onClick = { model.selectCongress(congress) },
-                headlineContent = { Text(congress.acronym.uppercase(), maxLines = 1) },
-                trailingContent = congress.year?.let { { Text(it.toString()) } },
-                modifier = Modifier
-                    .marked(congressKey(congress))
-                    .remembersFocus(focus, congressKey(congress)),
-            )
+        // Sorted by year, so that a group keeps its place.
+        congresses.groupBy { it.year }.forEach { (year, group) ->
+            item(key = "year:$year") {
+                Text(
+                    year?.toString() ?: stringResource(R.string.other_years),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .padding(start = 16.dp, top = 12.dp)
+                        .semantics { heading() },
+                )
+            }
+            items(group, key = { congressKey(it) }) { congress ->
+                ListItem(
+                    selected = model.source == Source.CONGRESS &&
+                        congress.acronym == model.selectedCongress?.acronym,
+                    onClick = { model.selectCongress(congress) },
+                    headlineContent = { Text(congress.acronym.uppercase(), maxLines = 1) },
+                    modifier = Modifier
+                        .marked(congressKey(congress))
+                        .remembersFocus(focus, congressKey(congress)),
+                )
+            }
         }
     }
 }

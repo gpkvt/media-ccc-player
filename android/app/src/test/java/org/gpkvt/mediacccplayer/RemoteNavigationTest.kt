@@ -98,6 +98,17 @@ class RemoteNavigationTest {
     }
 
     @Test
+    fun groupsCongressesByYear() {
+        compose.onNodeWithText("2026").assertIsDisplayed()
+        compose.onNodeWithText("2025").assertIsDisplayed()
+        press(KeyEvent.KEYCODE_DPAD_LEFT)
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertFocused("39C3")
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertFocused("39C3-META")
+    }
+
+    @Test
     fun leftLeadsToTheSelectedSource() {
         press(KeyEvent.KEYCODE_DPAD_LEFT)
         assertFocused("40C3")

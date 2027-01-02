@@ -1,3 +1,4 @@
+mod congress_selector;
 mod feeds;
 mod feeds_page;
 mod gronkh_page;
@@ -267,16 +268,9 @@ impl Archive {
             .position(|conference| Some(&conference.acronym) == selected.as_ref())
             .unwrap_or(0);
 
-        let labels: Vec<String> = conferences
-            .iter()
-            .map(ConferenceSummary::display_label)
-            .collect();
-        let label_refs: Vec<&str> = labels.iter().map(String::as_str).collect();
         // Nothing is loaded while the list is empty.
         self.conferences.borrow_mut().clear();
-        self.selector
-            .set_model(Some(&gtk::StringList::new(&label_refs)));
-        self.selector.set_selected(gtk::INVALID_LIST_POSITION);
+        congress_selector::show(&self.selector, &conferences);
         self.conferences.replace(conferences);
         self.selector.set_selected(index as u32);
     }
