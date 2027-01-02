@@ -37,7 +37,7 @@ This file is the implementation roadmap for the RSS Feed Video Player. Items are
 - [ ] **Validate schedule loading against real congresses from multiple years.**
   - Test recent Schedule2 feeds and older archived schedules, including conferences with empty schedules and events without recordings.
   - Record which archive entries use JSON, legacy JSON, or another format; do not infer format support from a URL alone.
-  - Checked on 2027-01-02: 22C3 to 40C3 load, those after 30C3 with all GUIDs. 22C3 to 36C3 do not identify their speakers, so these have no profile.
+  - Checked on 2027-01-02: 22C3 to 40C3 load, those after 30C3 with all GUIDs. 22C3 to 36C3 identify their speakers by number instead.
   - 22C3 to 29C3 use XML, later ones JSON. No schedule was found for 17C3 to 21C3 at the usual addresses. They list their recordings instead.
   - Open: conferences with empty schedules, and a repeatable check.
   - **Why:** archive support is a core feature, and a parser that works for one recent congress may still fail on historical data.
@@ -75,12 +75,12 @@ This file is the implementation roadmap for the RSS Feed Video Player. Items are
   - Keep playback explicitly user-triggered with a Play action; opening a talk must not start playback automatically.
   - **Why:** users need enough context to choose a talk before deciding to play it, and automatic playback is disruptive.
 
-- [ ] **Complete speaker profiles and cross-congress contributions.**
+- [x] **Complete speaker profiles and cross-congress contributions.**
   - Make speaker links open a profile with biography and all known talks/contributions across the archive.
   - Resolve people by stable GUIDs; do not merge different people solely because their names match.
   - Fetch contribution data on demand and handle missing or conflicting GUIDs conservatively.
-  - Done: profiles with biography and the talks of the loaded congress, identified by GUID.
-  - Open: talks at other congresses.
+  - The IDs of speakers change after 29C3, 36C3 and 39C3. Profiles are linked across these changes only by the account in the address of a picture, the same uploaded picture, or the same name with the same biography.
+  - Without such a link, talks are missing rather than wrong. Checked on 2027-01-02: about 70 of the 1,192 speakers of 40C3 are linked to other congresses, while 185 names also appear at 39C3. Nothing links 22C3 to 29C3 with later ones.
   - **Why:** speaker discovery should work beyond the currently loaded congress, while avoiding incorrect identity merges.
 
 - [ ] **Add and verify search.**

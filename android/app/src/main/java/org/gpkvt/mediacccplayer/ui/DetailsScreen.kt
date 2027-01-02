@@ -43,7 +43,7 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import java.util.Locale
 import org.gpkvt.mediacccplayer.Load
-import org.gpkvt.mediacccplayer.LoadedCongress
+import org.gpkvt.mediacccplayer.OpenCongress
 import org.gpkvt.mediacccplayer.PlayerViewModel
 import org.gpkvt.mediacccplayer.R
 import org.gpkvt.mediacccplayer.Screen
@@ -53,9 +53,9 @@ import org.gpkvt.mediacccplayer.core.Speaker
 import org.gpkvt.mediacccplayer.core.TalkDetails
 
 @Composable
-fun DetailsScreen(loaded: LoadedCongress, talkId: UInt, model: PlayerViewModel) {
+fun DetailsScreen(congress: OpenCongress, talkId: UInt, model: PlayerViewModel) {
     val details = remember(talkId) {
-        loaded.programme.details(talkId, Locale.getDefault().language)
+        congress.programme.details(talkId, Locale.getDefault().language)
     } ?: return
     val focus = rememberFocusMemory()
     val guid = details.talk.guid
@@ -101,10 +101,10 @@ fun DetailsScreen(loaded: LoadedCongress, talkId: UInt, model: PlayerViewModel) 
             ),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            item { Heading(details, loaded.title) }
+            item { Heading(details, congress.title) }
             item { PlaybackButtons(details, recordings, { attempt++ }, model, focus) }
             if (details.speakers.isNotEmpty()) {
-                item { Speakers(details.speakers, model, focus) }
+                item { Speakers(details.speakers, congress, model, focus) }
             }
             val text = listOfNotNull(details.abstractText, details.description)
                 .distinct()
@@ -272,7 +272,12 @@ private fun VersionDialog(
 }
 
 @Composable
-private fun Speakers(speakers: List<Speaker>, model: PlayerViewModel, focus: FocusMemory) {
+private fun Speakers(
+    speakers: List<Speaker>,
+    congress: OpenCongress,
+    model: PlayerViewModel,
+    focus: FocusMemory,
+) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -284,7 +289,7 @@ private fun Speakers(speakers: List<Speaker>, model: PlayerViewModel, focus: Foc
                 Text(speaker.name, Modifier.padding(horizontal = 8.dp))
             } else {
                 OutlinedButton(
-                    onClick = { model.open(Screen.SpeakerProfile(guid)) },
+                    onClick = { model.open(Screen.SpeakerProfile(congress, guid)) },
                     modifier = Modifier.remembersFocus(focus, "speaker:$index"),
                 ) { Text(speaker.name) }
             }

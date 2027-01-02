@@ -48,7 +48,7 @@ private const val MAX_RESULTS = 200
 fun TalkSearch(loaded: LoadedCongress, model: PlayerViewModel) {
     SearchScreen(stringResource(R.string.search_hint, loaded.title)) { query ->
         val talks = withContext(Dispatchers.Default) { loaded.programme.search(query) }
-        Load.Ready(talks.map { talkCard(it, model) })
+        Load.Ready(talks.map { talkCard(it, loaded, model) })
     }
 }
 

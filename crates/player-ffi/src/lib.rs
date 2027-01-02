@@ -3,6 +3,7 @@
 //! This crate only translates `player-core` into flat records that a UI can
 //! show. All functions that fetch data block, so call them off the main thread.
 
+use player_core::contributions::{self, Source};
 use player_core::gronkh::GronkhClient;
 use player_core::{
     ConferenceSummary, Fahrplan, FahrplanEvent, LocalizedText, MediaCatalogue, MediaClient,
@@ -95,6 +96,23 @@ pub struct TalkDetails {
 pub struct SpeakerProfile {
     pub name: String,
     pub biography: Option<String>,
+    pub talks: Vec<Talk>,
+}
+
+/// The talks of a speaker at other congresses.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct Contributions {
+    /// In the order of the archive.
+    pub congresses: Vec<CongressTalks>,
+    /// Every schedule could be searched.
+    pub complete: bool,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct CongressTalks {
+    pub congress: Congress,
+    /// Has the details of `talks`.
+    pub programme: Arc<Programme>,
     pub talks: Vec<Talk>,
 }
 
@@ -195,6 +213,64 @@ pub fn fetch_programme(congress: Congress) -> Result<Arc<Programme>, PlayerError
         media.map_err(|error| error.to_string()),
     )
     .map(Arc::new)
+}
+
+/// Searches the other `congresses` for talks of a speaker of `programme`.
+#[uniffi::export]
+pub fn fetch_contributions(
+    programme: Arc<Programme>,
+    guid: &str,
+    congresses: Vec<Congress>,
+) -> Contributions {
+    let sources: Vec<_> = congresses
+        .iter()
+        .map(|congress| Source {
+            acronym: congress.acronym.clone(),
+            schedule_urls: congress.schedule_urls.clone(),
+        })
+        .collect();
+    let found = contributions::fetch_contributions(&programme.schedule, guid, &sources);
+
+    let client = MediaClient::new();
+    let talks = std::thread::scope(|scope| {
+        let workers: Vec<_> = found
+            .congresses
+            .into_iter()
+            .map(|contribution| {
+                let (client, congresses) = (&client, &congresses);
+                scope.spawn(move || {
+                    let acronym = &contribution.acronym;
+                    let media = client
+                        .fetch_conference(acronym)
+                        .map_err(|error| error.to_string());
+                    let schedule = Ok(Fahrplan::clone(&contribution.schedule));
+                    let programme = Programme::new(acronym, schedule, media).ok()?;
+                    let congress = congresses.iter().find(|c| &c.acronym == acronym)?;
+                    Some(CongressTalks {
+                        congress: congress.clone(),
+                        talks: contribution
+                            .events
+                            .iter()
+                            .map(|&index| {
+                                let event = &programme.schedule.schedule.events[index];
+                                programme.talk(index as u32, event)
+                            })
+                            .collect(),
+                        programme: Arc::new(programme),
+                    })
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .filter_map(|worker| worker.join().ok()?)
+            .collect()
+    });
+
+    Contributions {
+        congresses: talks,
+        complete: found.complete,
+    }
 }
 
 /// Fetches the playable recordings of a talk, best variant first. Videos come

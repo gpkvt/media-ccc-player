@@ -71,12 +71,12 @@ private fun PlayerApp(model: PlayerViewModel) {
                 screen is Screen.StreamDetails -> StreamScreen(screen.stream, model)
                 screen is Screen.FeedVideoDetails -> FeedVideoScreen(screen.entry, model)
                 screen is Screen.AddFeed -> AddFeedScreen(model)
+                screen is Screen.Details -> DetailsScreen(screen.congress, screen.talkId, model)
+                screen is Screen.SpeakerProfile -> SpeakerScreen(screen.congress, screen.guid, model)
                 screen is Screen.Search && model.source == Source.GRONKH -> StreamSearch(model)
                 screen is Screen.Search && model.source == Source.FEEDS -> FeedSearch(model)
                 congress == null || screen is Screen.Home -> HomeScreen(model)
                 screen is Screen.Search -> TalkSearch(congress, model)
-                screen is Screen.Details -> DetailsScreen(congress, screen.talkId, model)
-                screen is Screen.SpeakerProfile -> SpeakerScreen(congress, screen.guid, model)
             }
         }
     }

@@ -6,6 +6,7 @@ mod history;
 mod playback;
 mod player_window;
 mod progress;
+mod speaker_window;
 mod storage;
 mod video_window;
 
@@ -769,7 +770,7 @@ fn show_event_window(
 
         button.connect_clicked(move |_| {
             if let Some(guid) = speaker_guid.as_deref() {
-                show_speaker_window(
+                speaker_window::show(
                     speaker_parent.upcast_ref(),
                     &speaker_schedule,
                     speaker_media.as_ref(),
@@ -893,130 +894,5 @@ fn show_event_window(
     root.append(&controls);
 
     player_window::set_content(&window, &player, &root);
-    window.present();
-}
-
-fn show_speaker_window(
-    parent: &gtk::Window,
-    fahrplan: &Fahrplan,
-    media: Option<&MediaCatalogue>,
-    speaker_guid: &str,
-    speaker_name: &str,
-    history: &Rc<WatchHistory>,
-) {
-    let window = gtk::Window::builder()
-        .title(speaker_name)
-        .default_width(720)
-        .default_height(600)
-        .transient_for(parent)
-        .modal(false)
-        .build();
-
-    let root = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    root.set_margin_top(16);
-    root.set_margin_bottom(16);
-    root.set_margin_start(16);
-    root.set_margin_end(16);
-
-    let heading = gtk::Label::new(Some(speaker_name));
-    heading.set_xalign(0.0);
-    heading.add_css_class("title-1");
-    root.append(&heading);
-
-    if let Some(person) = fahrplan
-        .schedule
-        .persons
-        .iter()
-        .find(|person| person.guid == speaker_guid)
-        && let Some(biography) = person.biography.as_deref()
-        && !biography.is_empty()
-    {
-        let biography_heading = gtk::Label::new(Some("Biography"));
-        biography_heading.set_xalign(0.0);
-        biography_heading.add_css_class("title-3");
-        root.append(&biography_heading);
-
-        let biography_label = gtk::Label::new(Some(biography));
-        biography_label.set_xalign(0.0);
-        biography_label.set_wrap(true);
-        biography_label.set_selectable(true);
-        root.append(&biography_label);
-    }
-
-    let talks_heading = gtk::Label::new(Some("Talks and contributions"));
-    talks_heading.set_xalign(0.0);
-    talks_heading.add_css_class("title-3");
-    root.append(&talks_heading);
-
-    let talks = gtk::ListBox::new();
-    talks.add_css_class("boxed-list");
-
-    let event_indices: Vec<usize> = fahrplan
-        .schedule
-        .events
-        .iter()
-        .enumerate()
-        .filter_map(|(index, event)| {
-            event
-                .participants
-                .iter()
-                .any(|participant| participant.guid.as_deref() == Some(speaker_guid))
-                .then_some(index)
-        })
-        .collect();
-
-    for event_index in &event_indices {
-        let event = &fahrplan.schedule.events[*event_index];
-        let label = gtk::Label::new(Some(&event.title));
-        label.set_xalign(0.0);
-        label.set_wrap(true);
-
-        let row = gtk::ListBoxRow::new();
-        row.set_child(Some(&label));
-        row.set_activatable(true);
-        talks.append(&row);
-    }
-
-    let talk_schedule = fahrplan.clone();
-    let talk_media = media.cloned();
-    let talk_history = Rc::clone(history);
-    let talk_parent = window.clone();
-    talks.connect_row_activated(move |_, row| {
-        let Some(event_index) = event_indices.get(row.index() as usize).copied() else {
-            return;
-        };
-
-        let Some(event) = talk_schedule.schedule.events.get(event_index) else {
-            return;
-        };
-
-        let media_event = event
-            .guid
-            .as_deref()
-            .and_then(|guid| talk_media.as_ref()?.event_by_guid(guid));
-
-        show_event_window(
-            talk_parent.upcast_ref(),
-            &talk_schedule,
-            event_index,
-            media_event,
-            talk_media.as_ref(),
-            &talk_history,
-        );
-    });
-
-    let scrolled = gtk::ScrolledWindow::builder()
-        .vexpand(true)
-        .child(&talks)
-        .build();
-    root.append(&scrolled);
-
-    let close = gtk::Button::with_label("Close");
-    close.set_halign(gtk::Align::End);
-    let close_window = window.clone();
-    close.connect_clicked(move |_| close_window.close());
-    root.append(&close);
-
-    window.set_child(Some(&root));
     window.present();
 }
