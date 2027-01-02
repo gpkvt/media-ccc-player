@@ -25,6 +25,16 @@ Start the app from the root of the repository:
 cargo run --release --package player-gtk
 ```
 
+### Install it
+
+To add the app to the application menu, build a package on Ubuntu 24.04, Pop!_OS 24.04 or newer and install it. `cargo install` is only needed once.
+
+```sh
+cargo install cargo-deb --locked
+make deb
+sudo apt install ./target/debian/rss-feed-video-player_*.deb
+```
+
 ### Add a feed
 
 Open **Feeds**, paste the address of a feed and select **Add feed**. To try it, use the podcast feed of media.ccc.de:
@@ -51,5 +61,6 @@ See [android/README.md](android/README.md) for the remote control, building and 
 | `crates/player-gtk` | Linux app |
 | `crates/player-ffi` | Kotlin bindings of `player-core` |
 | `android` | Android TV app |
+| `packaging` | Files for the Debian package |
 
 `make check` runs all Rust checks. `make` lists the other targets. Planned work is in [TODO.md](TODO.md).
