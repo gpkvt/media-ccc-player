@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">media.ccc.de Player</string>
+    <string name="app_name">RSS Feed Video Player</string>
 
     <string name="loading_archive">Loading congress archive…</string>
     <string name="loading_congress">Loading %1$s…</string>

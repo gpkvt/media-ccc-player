@@ -90,5 +90,5 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: media-ccc-player-android-tv-debug
+          name: rss-feed-video-player-android-tv-debug
           path: android/app/build/outputs/apk/debug/*.apk

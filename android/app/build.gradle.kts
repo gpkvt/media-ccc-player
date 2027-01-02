@@ -26,6 +26,8 @@ android {
     ndkVersion = libs.versions.ndk.get()
 
     defaultConfig {
+        // The name from before the project was renamed. With another ID, Android
+        // would install a second app without the watch history.
         applicationId = "org.gpkvt.mediacccplayer"
         minSdk = minSdkVersion
         targetSdk = libs.versions.targetSdk.get().toInt()

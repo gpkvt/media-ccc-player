@@ -71,7 +71,7 @@ pub fn feed_address(input: &str) -> Result<String, FeedError> {
 pub fn fetch_feed(url: &str) -> Result<Feed, FeedError> {
     let client = Client::builder()
         // Some servers refuse requests without one.
-        .user_agent(concat!("media-ccc-player/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("rss-feed-video-player/", env!("CARGO_PKG_VERSION")))
         .build()?;
     let response = client.get(url).send()?.error_for_status()?;
     let base = response.url().clone();

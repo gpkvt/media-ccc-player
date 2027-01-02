@@ -30,11 +30,11 @@ type ArchiveResult = Arc<Mutex<Option<Result<Vec<ConferenceSummary>, String>>>>;
 
 fn main() -> gtk::glib::ExitCode {
     let app = gtk::Application::builder()
-        .application_id("org.gpkvt.MediaCccPlayer")
+        .application_id("org.gpkvt.RssFeedVideoPlayer")
         .build();
 
     // Starting the app again opens another window in the same process.
-    let data = gtk::glib::user_data_dir().join("media-ccc-player");
+    let data = storage::data_directory(&gtk::glib::user_data_dir());
     let history = Rc::new(WatchHistory::load(data.join("history.json")));
     let feeds = Rc::new(FeedStore::load(data.join("feeds.json")));
     app.connect_startup(|_| {
@@ -49,7 +49,7 @@ fn main() -> gtk::glib::ExitCode {
 fn build_ui(app: &gtk::Application, history: &Rc<WatchHistory>, feeds: &Rc<FeedStore>) {
     let window = gtk::ApplicationWindow::builder()
         .application(app)
-        .title("media.ccc.de")
+        .title("RSS Feed Video Player")
         .default_width(1200)
         .default_height(820)
         .build();

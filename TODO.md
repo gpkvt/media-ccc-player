@@ -1,6 +1,6 @@
 # TODO
 
-This file is the implementation roadmap for the media.ccc.de player. Items are ordered by dependency and user impact. The reason is recorded alongside each task so that future changes preserve the intended product behaviour rather than merely adding features.
+This file is the implementation roadmap for the RSS Feed Video Player. Items are ordered by dependency and user impact. The reason is recorded alongside each task so that future changes preserve the intended product behaviour rather than merely adding features.
 
 ## 1. Stabilise the current Linux implementation
 
