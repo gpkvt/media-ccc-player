@@ -226,6 +226,32 @@ fn summary(stream: &Stream) -> String {
         .join(" · ")
 }
 
+/// Calls `play` with the playlist of the best quality.
+///
+/// GStreamer can hang for good when it seeks while it changes the quality. It
+/// does that right after the start, which is also when chapters are sought.
+fn with_best_playlist(playlist_url: &str, play: impl FnOnce(&str) + 'static) {
+    let result: Arc<Mutex<Option<String>>> = Arc::default();
+    let worker_result = Arc::clone(&result);
+    let url = playlist_url.to_owned();
+    thread::spawn(move || {
+        // If this fails, so does playback, and the player explains why.
+        let best = GronkhClient::new().fetch_best_playlist(&url).unwrap_or(url);
+        *worker_result.lock().expect("playlist mutex poisoned") = Some(best);
+    });
+
+    let mut play = Some(play);
+    glib::timeout_add_local(Duration::from_millis(50), move || {
+        let Some(url) = result.lock().expect("playlist mutex poisoned").take() else {
+            return glib::ControlFlow::Continue;
+        };
+        if let Some(play) = play.take() {
+            play(&url);
+        }
+        glib::ControlFlow::Break
+    });
+}
+
 /// Streams run for hours, so each chapter can be started.
 fn show_stream_window(parent: &gtk::Window, stream: &Stream, history: &Rc<WatchHistory>) {
     let window = gtk::Window::builder()
@@ -256,7 +282,22 @@ fn show_stream_window(parent: &gtk::Window, stream: &Stream, history: &Rc<WatchH
     let play = {
         let player = Rc::clone(&player);
         let url = stream.playlist_url.clone();
-        move |start_ms| player.play(&url, start_ms)
+        let window = window.downgrade();
+        let latest_request = Rc::new(Cell::new(0_u64));
+        move |start_ms| {
+            let request = latest_request.get() + 1;
+            latest_request.set(request);
+
+            let player = Rc::clone(&player);
+            let window = window.clone();
+            let latest_request = Rc::clone(&latest_request);
+            with_best_playlist(&url, move |url| {
+                let is_open = window.upgrade().is_some_and(|window| window.is_visible());
+                if is_open && latest_request.get() == request {
+                    player.play(url, start_ms);
+                }
+            });
+        }
     };
 
     if !stream.chapters.is_empty() {
