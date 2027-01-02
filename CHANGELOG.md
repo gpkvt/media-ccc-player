@@ -6,7 +6,7 @@ Both apps share their version. The changes of a version become the text of its r
 
 The first release, for Linux and Android TV.
 
-- **media.ccc.de:** the schedules and recordings of all Chaos Communication Congresses since 2000, with search, speaker profiles, and a choice of language and quality
+- **media.ccc.de:** the recordings of the Chaos Communication Congresses since 2000 and the schedules since 2005, with search, speaker profiles, and a choice of language and quality
 - **Gronkh.tv:** all streams, with their chapters and search
 - **Feeds:** the videos of any RSS, Atom or JSON feed
 - Both apps remember how far you watched each video.
